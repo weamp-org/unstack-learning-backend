@@ -138,6 +138,87 @@ describe('isAvailableNow', () => {
       ).toBe(true);
     });
 
+    it('an UNAVAILABLE override wins regardless of record order', () => {
+      // Regression: the implementation used to return the first matching
+      // override, so an AVAILABLE row listed before an UNAVAILABLE row made
+      // the teacher look available.
+      const available = {
+        date: '2026-10-19',
+        startTime: '10:00',
+        endTime: '14:00',
+        timezone: 'Africa/Accra',
+        kind: 'AVAILABLE' as const,
+      };
+      const unavailable = { ...available, kind: 'UNAVAILABLE' as const };
+
+      expect(isAvailableNow([], [available, unavailable], mondayNoonUtc)).toBe(
+        false,
+      );
+      expect(isAvailableNow([], [unavailable, available], mondayNoonUtc)).toBe(
+        false,
+      );
+    });
+
+    it('an UNAVAILABLE override wins across overlapping timezones', () => {
+      // Monday 12:00 UTC is Monday 08:00 in New York. The two windows use
+      // different local times, so the stored rows do not look like they
+      // overlap textually, yet both cover the same instant.
+      const availableInAccra = {
+        date: '2026-10-19',
+        startTime: '10:00',
+        endTime: '14:00',
+        timezone: 'Africa/Accra',
+        kind: 'AVAILABLE' as const,
+      };
+      const unavailableInNewYork = {
+        date: '2026-10-19',
+        startTime: '07:00',
+        endTime: '09:00',
+        timezone: 'America/New_York',
+        kind: 'UNAVAILABLE' as const,
+      };
+
+      expect(
+        isAvailableNow(
+          [],
+          [availableInAccra, unavailableInNewYork],
+          mondayNoonUtc,
+        ),
+      ).toBe(false);
+      expect(
+        isAvailableNow(
+          [],
+          [unavailableInNewYork, availableInAccra],
+          mondayNoonUtc,
+        ),
+      ).toBe(false);
+    });
+
+    it('keeps an AVAILABLE override when the other overrides do not cover now', () => {
+      expect(
+        isAvailableNow(
+          [],
+          [
+            {
+              date: '2026-10-19',
+              startTime: '15:00',
+              endTime: '16:00',
+              timezone: 'Africa/Accra',
+              kind: 'UNAVAILABLE',
+            },
+            {
+              date: '2026-10-19',
+              startTime: '10:00',
+              endTime: '14:00',
+              timezone: 'Africa/Accra',
+              kind: 'AVAILABLE',
+            },
+          ],
+          mondayNoonUtc,
+        ),
+      ).toBe(true);
+    });
+
     it('ignores overrides for other dates', () => {
       expect(
         isAvailableNow(

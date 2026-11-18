@@ -1,13 +1,10 @@
-import { INestApplication, UnauthorizedException } from '@nestjs/common';
-import { Test } from '@nestjs/testing';
-import type { NextFunction, Request, Response } from 'express';
+import { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import { App } from 'supertest/types';
 
-import { AppModule } from './../src/app.module';
-import { ClerkAuthGuard } from './../src/clerk-auth/clerk-auth.guard';
 import { PrismaService } from './../src/prisma/prisma.service';
 import { PushService } from './../src/push/push.service';
+import { createTestApp } from './utils/create-test-app';
 
 describe('Notifications (e2e)', () => {
   const row = {
@@ -51,39 +48,27 @@ describe('Notifications (e2e)', () => {
     sendTest: jest.fn(),
   };
 
-  async function bootApp(
+  // The mock object is shared by every test in this file, and Jest may run the
+  // tests in any order (`--randomize`). Clear recorded calls before each one so
+  // assertions like "archive did not delete the row" only see the current
+  // request — otherwise the hard-delete test can run first and poison them.
+  beforeEach(() => {
+    jest.clearAllMocks();
+  });
+
+  function appFor(
     options: { deny?: boolean; authUserId?: string } = {},
   ): Promise<INestApplication<App>> {
-    const moduleBuilder = Test.createTestingModule({ imports: [AppModule] })
-      .overrideProvider(PrismaService)
-      .useValue(prismaMock)
-      .overrideProvider(PushService)
-      .useValue(pushMock);
-    if (options.deny) {
-      // Stand-in for the real ClerkAuthGuard: proves the route is
-      // guard-wired without Clerk keys.
-      moduleBuilder.overrideGuard(ClerkAuthGuard).useValue({
-        canActivate: () => {
-          throw new UnauthorizedException();
-        },
-      });
-    }
-    const moduleFixture = await moduleBuilder.compile();
-    const testApp = moduleFixture.createNestApplication();
-    testApp.setGlobalPrefix('api/v1');
-    if (options.authUserId) {
-      // Branded stub-auth middleware: lets the real guard chain run without
-      // Clerk keys or network.
-      const userId = options.authUserId;
-      const stubAuth = () => ({ userId, tokenType: 'session_token' });
-      Object.assign(stubAuth, { [Symbol.for('@clerk/express.auth')]: true });
-      testApp.use((req: Request, _res: Response, next: NextFunction) => {
-        (req as unknown as Record<string, unknown>).auth = stubAuth;
-        next();
-      });
-    }
-    await testApp.init();
-    return testApp;
+    return createTestApp({
+      denyAuth: options.deny,
+      authUserId: options.authUserId,
+      configure: (builder) =>
+        builder
+          .overrideProvider(PrismaService)
+          .useValue(prismaMock)
+          .overrideProvider(PushService)
+          .useValue(pushMock),
+    });
   }
 
   describe('as a signed-in user', () => {
@@ -91,7 +76,7 @@ describe('Notifications (e2e)', () => {
 
     beforeEach(async () => {
       prismaMock.user.findUnique.mockResolvedValue({ role: 'STUDENT' });
-      app = await bootApp({ authUserId: 'user-1' });
+      app = await appFor({ authUserId: 'user-1' });
     });
 
     afterEach(async () => {
@@ -292,7 +277,7 @@ describe('Notifications (e2e)', () => {
 
     beforeEach(async () => {
       prismaMock.user.findUnique.mockResolvedValue({ role: 'ADMIN' });
-      app = await bootApp({ authUserId: 'admin-1' });
+      app = await appFor({ authUserId: 'admin-1' });
     });
 
     afterEach(async () => {
@@ -313,7 +298,7 @@ describe('Notifications (e2e)', () => {
     let app: INestApplication<App>;
 
     beforeEach(async () => {
-      app = await bootApp({ deny: true });
+      app = await appFor({ deny: true });
     });
 
     afterEach(async () => {

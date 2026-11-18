@@ -8,7 +8,7 @@ import {
   Min,
 } from 'class-validator';
 
-const TIME_PATTERN = /^\d{2}:\d{2}$/;
+import { TIME_PATTERN } from '../availability-time.js';
 
 export class CreateAvailabilityDto {
   /** Day of week, 0 (Sunday) to 6 (Saturday).

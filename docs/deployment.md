@@ -90,6 +90,46 @@ CMD ["node", "dist/src/main"]
 
 ---
 
+## Proxy and client IP (open item)
+
+The repository does not configure Express's `trust proxy` setting, and it
+contains no Render blueprint (`render.yaml`) or equivalent that would establish
+the proxy topology. Express 5 therefore defaults to `trust proxy: false`, so
+`req.ip` is the **socket peer address** — on Render that is the platform proxy,
+not the learner.
+
+This matters because anonymous rate limiting falls back to `req.ip`
+(`src/throttling/throttle-tracker.ts`), so all anonymous callers may share one
+100-request/minute bucket. It also means `req.protocol`/`req.secure` ignore
+`X-Forwarded-Proto` (no current behaviour depends on them).
+
+What is **not** established and must be verified against the deployed service:
+
+- how many proxy hops sit in front of the Node process (Render edge, any added
+  load balancer, container networking), and
+- whether Render forwards `X-Forwarded-For` at all, and if so whether the
+  client address is the right-most untrusted entry.
+
+Verification before changing anything:
+
+1. On a deployed instance, temporarily log `req.ip`, `req.ips` and
+   `req.headers['x-forwarded-for']` for requests from a known public IP.
+2. Confirm the hop count between the client and the process.
+3. If (and only if) there is exactly one trusted proxy, set the hop count in
+   `src/main.ts` before `listen`:
+   `app.getHttpAdapter().getInstance().set('trust proxy', 1)`.
+   Never use `trust proxy: true`: it trusts any client-supplied header, letting
+   callers spoof `X-Forwarded-For` and mint fresh rate-limit buckets.
+4. Confirm the result: the same client keeps one bucket, and a forged
+   `X-Forwarded-For` prefix does not change it. Extend
+   `test/throttling.e2e-spec.ts` with distinct `X-Forwarded-For` cases at the
+   same time.
+
+Until that verification happens, treat anonymous rate limits as applying per
+proxy rather than per client, and do not assume `req.ip` identifies a learner.
+
+---
+
 ## Health check
 
 ```http

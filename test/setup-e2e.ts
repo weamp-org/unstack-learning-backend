@@ -19,3 +19,10 @@ process.env.R2_ENDPOINT ??= 'https://e2e.r2.cloudflarestorage.com';
 process.env.R2_ACCESS_KEY_ID ??= 'e2e-access-key';
 process.env.R2_SECRET_ACCESS_KEY ??= 'e2e-secret-key';
 process.env.R2_BUCKET ??= 'e2e-media-bucket';
+// pino-http logs every request through a pino-pretty worker thread. The
+// rate-limit suite sends hundreds of requests, and that transport worker can
+// outlive the app and keep the Jest process alive ("Jest did not exit…" /
+// "worker failed to exit gracefully"). No test asserts on log output, so run
+// e2e silently; the x-request-id header test still passes because pino-http
+// runs `genReqId` regardless of level. Override LOG_LEVEL to debug a suite.
+process.env.LOG_LEVEL ??= 'silent';

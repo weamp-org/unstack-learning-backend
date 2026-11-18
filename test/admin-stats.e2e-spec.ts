@@ -1,11 +1,7 @@
-import { INestApplication } from '@nestjs/common';
-import { Test } from '@nestjs/testing';
-import type { NextFunction, Request, Response } from 'express';
 import request from 'supertest';
-import { App } from 'supertest/types';
 
-import { AppModule } from './../src/app.module';
 import { PrismaService } from './../src/prisma/prisma.service';
+import { createTestApp } from './utils/create-test-app';
 
 describe('AdminStats (e2e)', () => {
   const admin = { id: 'admin-1', role: 'ADMIN' };
@@ -25,28 +21,12 @@ describe('AdminStats (e2e)', () => {
     subject: { findMany: jest.fn() },
   };
 
-  async function bootApp(authUserId?: string): Promise<INestApplication<App>> {
-    const moduleFixture = await Test.createTestingModule({
-      imports: [AppModule],
-    })
-      .overrideProvider(PrismaService)
-      .useValue(prismaMock)
-      .compile();
-    const testApp = moduleFixture.createNestApplication();
-    testApp.setGlobalPrefix('api/v1');
-    if (authUserId) {
-      const stubAuth = () => ({
-        userId: authUserId,
-        tokenType: 'session_token',
-      });
-      Object.assign(stubAuth, { [Symbol.for('@clerk/express.auth')]: true });
-      testApp.use((req: Request, _res: Response, next: NextFunction) => {
-        (req as unknown as Record<string, unknown>).auth = stubAuth;
-        next();
-      });
-    }
-    await testApp.init();
-    return testApp;
+  function appFor(authUserId?: string) {
+    return createTestApp({
+      authUserId,
+      configure: (builder) =>
+        builder.overrideProvider(PrismaService).useValue(prismaMock),
+    });
   }
 
   beforeEach(() => {
@@ -69,7 +49,7 @@ describe('AdminStats (e2e)', () => {
 
   it('returns stats for admins', async () => {
     prismaMock.user.findUnique.mockResolvedValue(admin);
-    const app = await bootApp('admin-1');
+    const app = await appFor('admin-1');
     try {
       const res = await request(app.getHttpServer())
         .get('/api/v1/admin/stats')
@@ -88,7 +68,7 @@ describe('AdminStats (e2e)', () => {
 
   it('forbids non-admins through the real guard chain', async () => {
     prismaMock.user.findUnique.mockResolvedValue(student);
-    const app = await bootApp('user-1');
+    const app = await appFor('user-1');
     try {
       await request(app.getHttpServer()).get('/api/v1/admin/stats').expect(403);
     } finally {
