@@ -16,6 +16,7 @@ import { RolesGuard } from '../roles/roles.guard.js';
 import { UserClerkId } from '../user-clerk-id/user-clerk-id.decorator.js';
 import { AcceptHelpRequestDto } from './dtos/accept-help-request.dto.js';
 import { CreateHelpRequestDto } from './dtos/create-help-request.dto.js';
+import { CreateMessageDto } from './dtos/create-message.dto.js';
 import { UpdateHelpRequestDto } from './dtos/update-help-request.dto.js';
 import { UpdateHelpSessionDto } from './dtos/update-help-session.dto.js';
 import { UpsertFeedbackDto } from './dtos/upsert-feedback.dto.js';
@@ -114,6 +115,26 @@ export class HelpRequestsController {
     if (clerkId === null) throw new UnauthorizedException();
     const isAdmin = await this.helpRequestsService.isAdmin(clerkId);
     return this.helpRequestsService.getFeedback(clerkId, isAdmin, id);
+  }
+
+  @Get(':id/messages')
+  async listMessages(
+    @UserClerkId() clerkId: string | null,
+    @Param('id') id: string,
+  ) {
+    if (clerkId === null) throw new UnauthorizedException();
+    const isAdmin = await this.helpRequestsService.isAdmin(clerkId);
+    return this.helpRequestsService.listMessages(clerkId, isAdmin, id);
+  }
+
+  @Post(':id/messages')
+  createMessage(
+    @UserClerkId() clerkId: string | null,
+    @Param('id') id: string,
+    @Body() dto: CreateMessageDto,
+  ) {
+    if (clerkId === null) throw new UnauthorizedException();
+    return this.helpRequestsService.createMessage(clerkId, id, dto);
   }
 
   @Patch(':id/session')

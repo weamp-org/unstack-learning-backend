@@ -1,11 +1,9 @@
 import { INestApplication } from '@nestjs/common';
-import { Test } from '@nestjs/testing';
-import type { NextFunction, Request, Response } from 'express';
 import request from 'supertest';
 import { App } from 'supertest/types';
 
-import { AppModule } from './../src/app.module';
 import { PrismaService } from './../src/prisma/prisma.service';
+import { createTestApp } from './utils/create-test-app';
 
 describe('Teachers (e2e)', () => {
   const rows = [
@@ -54,28 +52,12 @@ describe('Teachers (e2e)', () => {
     ),
   };
 
-  async function bootApp(authUserId?: string): Promise<INestApplication<App>> {
-    const moduleBuilder = Test.createTestingModule({ imports: [AppModule] })
-      .overrideProvider(PrismaService)
-      .useValue(prismaMock);
-    const moduleFixture = await moduleBuilder.compile();
-    const testApp = moduleFixture.createNestApplication();
-    testApp.setGlobalPrefix('api/v1');
-    if (authUserId) {
-      // Branded stub-auth middleware (see test/users.e2e-spec.ts): lets the
-      // real guard chain run without Clerk keys or network.
-      const stubAuth = () => ({
-        userId: authUserId,
-        tokenType: 'session_token',
-      });
-      Object.assign(stubAuth, { [Symbol.for('@clerk/express.auth')]: true });
-      testApp.use((req: Request, _res: Response, next: NextFunction) => {
-        (req as unknown as Record<string, unknown>).auth = stubAuth;
-        next();
-      });
-    }
-    await testApp.init();
-    return testApp;
+  function appFor(authUserId?: string) {
+    return createTestApp({
+      authUserId,
+      configure: (builder) =>
+        builder.overrideProvider(PrismaService).useValue(prismaMock),
+    });
   }
 
   describe('as a teacher', () => {
@@ -83,7 +65,7 @@ describe('Teachers (e2e)', () => {
 
     beforeEach(async () => {
       prismaMock.user.findUnique.mockResolvedValue({ role: 'TEACHER' });
-      app = await bootApp('teacher-1');
+      app = await appFor('teacher-1');
     });
 
     afterEach(async () => {
@@ -165,6 +147,46 @@ describe('Teachers (e2e)', () => {
         .post('/api/v1/teachers/me/availability')
         .send({ weekday: 1, startTime: '14:00', endTime: '18:00' })
         .expect(409);
+    });
+
+    it('POST rejects impossible clock values through DTO validation', async () => {
+      await request(app.getHttpServer())
+        .post('/api/v1/teachers/me/availability')
+        .send({ weekday: 1, startTime: '99:99', endTime: '18:00' })
+        .expect(400);
+    });
+
+    it('POST rejects out-of-range clock values through DTO validation', async () => {
+      await request(app.getHttpServer())
+        .post('/api/v1/teachers/me/availability')
+        .send({ weekday: 1, startTime: '10:00', endTime: '24:00' })
+        .expect(400);
+    });
+
+    it('POST accepts the valid clock boundaries', async () => {
+      const created = {
+        id: 'w-1',
+        teacherId: 'teacher-1',
+        weekday: 1,
+        startTime: '00:00',
+        endTime: '23:59',
+        timezone: 'Africa/Accra',
+      };
+      prismaMock.teacherAvailability.findMany.mockResolvedValue([]);
+      prismaMock.teacherAvailability.create.mockResolvedValue(created);
+
+      await request(app.getHttpServer())
+        .post('/api/v1/teachers/me/availability')
+        .send({ weekday: 1, startTime: '00:00', endTime: '23:59' })
+        .expect(201)
+        .expect(created);
+    });
+
+    it('POST rejects a window that starts and ends at the same time', async () => {
+      await request(app.getHttpServer())
+        .post('/api/v1/teachers/me/availability')
+        .send({ weekday: 1, startTime: '14:00', endTime: '14:00' })
+        .expect(400);
     });
 
     it('DELETE /api/v1/teachers/me/availability/:id removes a window', async () => {
@@ -262,6 +284,30 @@ describe('Teachers (e2e)', () => {
         .expect(409);
     });
 
+    it('POST overrides rejects impossible clock values', async () => {
+      await request(app.getHttpServer())
+        .post('/api/v1/teachers/me/overrides')
+        .send({
+          date: '2099-01-01',
+          startTime: '25:00',
+          endTime: '26:00',
+          kind: 'AVAILABLE',
+        })
+        .expect(400);
+    });
+
+    it('POST overrides rejects a window that starts and ends at the same time', async () => {
+      await request(app.getHttpServer())
+        .post('/api/v1/teachers/me/overrides')
+        .send({
+          date: '2099-01-01',
+          startTime: '14:00',
+          endTime: '14:00',
+          kind: 'AVAILABLE',
+        })
+        .expect(400);
+    });
+
     it('DELETE /api/v1/teachers/me/overrides/:id removes an override', async () => {
       const override = { id: 'o-1', teacherId: 'teacher-1' };
       prismaMock.teacherAvailabilityOverride.findFirst.mockResolvedValue(
@@ -281,7 +327,7 @@ describe('Teachers (e2e)', () => {
 
     beforeEach(async () => {
       prismaMock.user.findUnique.mockResolvedValue({ role: 'STUDENT' });
-      app = await bootApp('student-1');
+      app = await appFor('student-1');
     });
 
     afterEach(async () => {

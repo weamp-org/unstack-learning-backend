@@ -21,6 +21,11 @@ model User {
 
   role UserRole @default(STUDENT)
 
+  /// Short self-written intro shown to the learner once this teacher accepts
+  /// their request ("who you'll be meeting"). Null until the teacher writes
+  /// one; students never display it.
+  bio String?
+
   teachingSubjects TeacherSubject[]
   availability     TeacherAvailability[]
   availabilityOverrides TeacherAvailabilityOverride[]
@@ -31,6 +36,7 @@ model User {
   triggered        Notification[]       @relation("NotificationActor")
   pushSubscriptions PushSubscription[]
   mediaUploads     MediaUpload[]        @relation("MediaOwner")
+  requestMessages  HelpRequestMessage[] @relation("MessageAuthor")
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -115,6 +121,7 @@ model HelpRequest {
   decisions HelpRequestDecision[]
   session   HelpSession?
   feedback  HelpFeedback?
+  messages  HelpRequestMessage[]
   notifications Notification[]
 
   createdAt DateTime @default(now())
@@ -232,6 +239,21 @@ model HelpFeedback {
   updatedAt DateTime @updatedAt
 }
 
+/// A short note in the thread between the learner and the assigned teacher.
+/// Readable by those two and admins; only the learner and assigned teacher
+/// can post. Stays open after the request is CLOSED so follow-up can continue.
+model HelpRequestMessage {
+  id        String      @id @default(cuid())
+  requestId String
+  request   HelpRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  authorId  String
+  author    User        @relation("MessageAuthor", fields: [authorId], references: [id], onDelete: Cascade)
+  body      String
+  createdAt DateTime    @default(now())
+
+  @@index([requestId, createdAt])
+}
+
 /// One browser/device push endpoint for a user. A user can have many (phone
 /// + laptop); an endpoint belongs to whoever subscribed last on that device.
 model PushSubscription {
@@ -250,7 +272,8 @@ model PushSubscription {
 /// An in-app inbox row for one recipient. REQUEST_CREATED fans out to the
 /// eligible subject teachers (+ admins, with the availability rule applied);
 /// REQUEST_ACCEPTED / SESSION_UPDATED go to the learner; FEEDBACK_CREATED
-/// goes to the assigned teacher. Escalation reuses
+/// goes to the assigned teacher; MESSAGE_CREATED goes to the other thread
+/// participant and is re-bumped on each new message. Escalation reuses
 /// REQUEST_CREATED so the (recipient, request, type) unique keeps it to one
 /// row per teacher even when the suppressed group is notified late.
 enum NotificationType {
@@ -258,6 +281,7 @@ enum NotificationType {
   REQUEST_ACCEPTED
   SESSION_UPDATED
   FEEDBACK_CREATED
+  MESSAGE_CREATED
 }
 
 model Notification {

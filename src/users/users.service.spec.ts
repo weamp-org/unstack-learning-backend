@@ -122,6 +122,35 @@ describe('UsersService', () => {
     });
   });
 
+  describe('updateProfile', () => {
+    it('stores a trimmed bio', async () => {
+      const updated = { id: 'clerk_123', bio: 'I teach calculus.' };
+      prisma.user.update.mockResolvedValue(updated);
+
+      const result = await service.updateProfile(
+        'clerk_123',
+        '  I teach calculus.  ',
+      );
+
+      expect(prisma.user.update).toHaveBeenCalledWith({
+        where: { id: 'clerk_123' },
+        data: { bio: 'I teach calculus.' },
+      });
+      expect(result).toEqual(updated);
+    });
+
+    it('stores null when the bio is blank', async () => {
+      prisma.user.update.mockResolvedValue({ id: 'clerk_123', bio: null });
+
+      await service.updateProfile('clerk_123', '   ');
+
+      expect(prisma.user.update).toHaveBeenCalledWith({
+        where: { id: 'clerk_123' },
+        data: { bio: null },
+      });
+    });
+  });
+
   describe('updateRole', () => {
     it('calls prisma.user.update with id and role', async () => {
       const updated = {

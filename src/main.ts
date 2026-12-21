@@ -1,11 +1,12 @@
 import { NestFactory } from '@nestjs/core';
-import { Logger, ValidationPipe } from '@nestjs/common';
+import { Logger } from '@nestjs/common';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { ConfigService } from '@nestjs/config';
 import { Logger as PinoLogger, LoggerErrorInterceptor } from 'nestjs-pino';
 import { clerkMiddleware } from '@clerk/express';
 
 import { AppModule } from './app.module.js';
+import { configureApplication } from './app.setup.js';
 
 async function bootstrap() {
   const app = await NestFactory.create(AppModule, {
@@ -56,18 +57,8 @@ async function bootstrap() {
   }
 
   app.enableCors({ origin: frontendBaseUrl });
-  app.setGlobalPrefix('api/v1');
   app.use(clerkMiddleware());
-  app.useGlobalPipes(
-    new ValidationPipe({
-      whitelist: true,
-      forbidNonWhitelisted: true,
-      transform: true,
-      transformOptions: {
-        enableImplicitConversion: true,
-      },
-    }),
-  );
+  configureApplication(app);
 
   if (!isProduction) {
     const config = new DocumentBuilder()

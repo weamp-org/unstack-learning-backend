@@ -22,6 +22,7 @@ import { UsersModule } from './users/users.module.js';
 import { WebhooksModule } from './webhooks/webhooks.module.js';
 import { SubjectsModule } from './subjects/subjects.module.js';
 import { TeachersModule } from './teachers/teachers.module.js';
+import { throttleTracker } from './throttling/throttle-tracker.js';
 
 @Module({
   imports: [
@@ -43,12 +44,11 @@ import { TeachersModule } from './teachers/teachers.module.js';
       {
         ttl: 60_000, // 1 minute
         limit: 100, // 100 requests per minute per client
-        // Clerk's middleware attaches the session to `req.auth` (see
-        // `getAuth(request)` in the guards); there is no `req.user`.
-        // Authenticated requests are tracked by Clerk user ID, anonymous
-        // ones fall back to IP.
-        getTracker: (req: { auth?: { userId?: string | null }; ip: string }) =>
-          req.auth?.userId ?? req.ip,
+        // Clerk's middleware attaches the session to `req.auth` as a callable
+        // (see `getAuth(request)`); the tracker handles both that and plain
+        // objects. Authenticated requests are tracked by Clerk user ID,
+        // anonymous ones fall back to IP.
+        getTracker: throttleTracker,
       },
     ]),
     PrismaModule,

@@ -7,6 +7,7 @@ import {
 
 import { localDateStr, overrideCutoff } from '../notifications/availability.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { isValidTime } from './availability-time.js';
 import { CreateAvailabilityDto } from './dtos/create-availability.dto.js';
 import { CreateAvailabilityOverrideDto } from './dtos/create-availability-override.dto.js';
 
@@ -49,6 +50,14 @@ export class TeachersService {
     const { weekday, startTime, endTime } = dto;
     const timezone = dto.timezone ?? 'Africa/Accra';
 
+    // The DTO pattern enforces this at the HTTP boundary; repeat it here so
+    // internal callers (and any future transport) cannot persist a value the
+    // matcher cannot interpret, such as "99:99".
+    if (!isValidTime(startTime) || !isValidTime(endTime)) {
+      throw new BadRequestException(
+        'Start and end times must be HH:MM (24-hour)',
+      );
+    }
     // Zero-padded HH:MM compares lexicographically, so no parsing needed.
     if (endTime <= startTime) {
       throw new BadRequestException(
@@ -110,6 +119,11 @@ export class TeachersService {
     const { date, startTime, endTime } = dto;
     const timezone = dto.timezone ?? 'Africa/Accra';
 
+    if (!isValidTime(startTime) || !isValidTime(endTime)) {
+      throw new BadRequestException(
+        'Start and end times must be HH:MM (24-hour)',
+      );
+    }
     // Zero-padded HH:MM compares lexicographically, so no parsing needed.
     if (endTime <= startTime) {
       throw new BadRequestException(

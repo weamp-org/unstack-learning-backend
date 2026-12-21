@@ -90,6 +90,62 @@ describe('TeachersService', () => {
       });
     });
 
+    it('rejects impossible clock values', async () => {
+      await expect(
+        service.addMyAvailability('t-1', {
+          ...dto,
+          startTime: '99:99',
+          endTime: '99:98',
+        }),
+      ).rejects.toThrow('Start and end times must be HH:MM (24-hour)');
+      expect(prisma.teacherAvailability.create).not.toHaveBeenCalled();
+    });
+
+    it('rejects out-of-range clock values', async () => {
+      await expect(
+        service.addMyAvailability('t-1', {
+          ...dto,
+          startTime: '10:00',
+          endTime: '24:00',
+        }),
+      ).rejects.toThrow('Start and end times must be HH:MM (24-hour)');
+      expect(prisma.teacherAvailability.create).not.toHaveBeenCalled();
+    });
+
+    it('rejects clock values without two-digit hours', async () => {
+      await expect(
+        service.addMyAvailability('t-1', {
+          ...dto,
+          startTime: '9:00',
+        }),
+      ).rejects.toThrow('Start and end times must be HH:MM (24-hour)');
+      expect(prisma.teacherAvailability.create).not.toHaveBeenCalled();
+    });
+
+    it('rejects a window that starts and ends at the same time', async () => {
+      await expect(
+        service.addMyAvailability('t-1', {
+          ...dto,
+          startTime: '14:00',
+          endTime: '14:00',
+        }),
+      ).rejects.toThrow('End time must be after start time');
+      expect(prisma.teacherAvailability.create).not.toHaveBeenCalled();
+    });
+
+    it('accepts the valid clock boundaries', async () => {
+      prisma.teacherAvailability.findMany.mockResolvedValue([]);
+      prisma.teacherAvailability.create.mockResolvedValue({ id: 'w-1' });
+
+      await expect(
+        service.addMyAvailability('t-1', {
+          ...dto,
+          startTime: '00:00',
+          endTime: '23:59',
+        }),
+      ).resolves.toEqual({ id: 'w-1' });
+    });
+
     it('rejects overnight windows', async () => {
       await expect(
         service.addMyAvailability('t-1', {
@@ -201,6 +257,53 @@ describe('TeachersService', () => {
       expect(prisma.teacherAvailabilityOverride.create).toHaveBeenCalledWith({
         data: { teacherId: 't-1', ...dto, timezone: 'Africa/Accra' },
       });
+    });
+
+    it('rejects impossible clock values', async () => {
+      await expect(
+        service.addMyOverride('t-1', {
+          ...dto,
+          startTime: '25:00',
+          endTime: '26:00',
+        }),
+      ).rejects.toThrow('Start and end times must be HH:MM (24-hour)');
+      expect(prisma.teacherAvailabilityOverride.create).not.toHaveBeenCalled();
+    });
+
+    it('rejects out-of-range clock values', async () => {
+      await expect(
+        service.addMyOverride('t-1', {
+          ...dto,
+          startTime: '10:00',
+          endTime: '24:00',
+        }),
+      ).rejects.toThrow('Start and end times must be HH:MM (24-hour)');
+      expect(prisma.teacherAvailabilityOverride.create).not.toHaveBeenCalled();
+    });
+
+    it('rejects an override that starts and ends at the same time', async () => {
+      await expect(
+        service.addMyOverride('t-1', {
+          ...dto,
+          startTime: '14:00',
+          endTime: '14:00',
+        }),
+      ).rejects.toThrow('End time must be after start time');
+      expect(prisma.teacherAvailabilityOverride.create).not.toHaveBeenCalled();
+    });
+
+    it('accepts the valid clock boundaries', async () => {
+      prisma.teacherAvailabilityOverride.create.mockResolvedValue({
+        id: 'o-1',
+      });
+
+      await expect(
+        service.addMyOverride('t-1', {
+          ...dto,
+          startTime: '00:00',
+          endTime: '23:59',
+        }),
+      ).resolves.toEqual({ id: 'o-1' });
     });
 
     it('rejects overnight overrides', async () => {

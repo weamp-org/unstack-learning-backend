@@ -1,11 +1,9 @@
 import { INestApplication } from '@nestjs/common';
-import { Test } from '@nestjs/testing';
-import type { NextFunction, Request, Response } from 'express';
 import request from 'supertest';
 import { App } from 'supertest/types';
 
-import { AppModule } from './../src/app.module';
 import { PrismaService } from './../src/prisma/prisma.service';
+import { createTestApp } from './utils/create-test-app';
 
 describe('Users (e2e)', () => {
   const me = {
@@ -22,37 +20,28 @@ describe('Users (e2e)', () => {
     role: 'ADMIN',
   };
 
+  const teacher = {
+    id: 'teacher-1',
+    name: 'Teacher User',
+    email: 'teacher@example.com',
+    role: 'TEACHER',
+    bio: null,
+  };
+
   const prismaMock = {
     user: {
       findUnique: jest.fn(),
       findMany: jest.fn(),
+      update: jest.fn(),
     },
   };
 
-  async function bootApp(authUserId?: string): Promise<INestApplication<App>> {
-    const moduleBuilder = Test.createTestingModule({ imports: [AppModule] })
-      .overrideProvider(PrismaService)
-      .useValue(prismaMock);
-    const moduleFixture = await moduleBuilder.compile();
-    const testApp = moduleFixture.createNestApplication();
-    testApp.setGlobalPrefix('api/v1');
-    if (authUserId) {
-      // Branded stub-auth middleware: lets the real ClerkAuthGuard and
-      // RolesGuard run without Clerk keys or network (verified against
-      // @clerk/express's requestHasAuthObject check; tokenType must read
-      // 'session_token' or getAuth() returns a signed-out object).
-      const stubAuth = () => ({
-        userId: authUserId,
-        tokenType: 'session_token',
-      });
-      Object.assign(stubAuth, { [Symbol.for('@clerk/express.auth')]: true });
-      testApp.use((req: Request, _res: Response, next: NextFunction) => {
-        (req as unknown as Record<string, unknown>).auth = stubAuth;
-        next();
-      });
-    }
-    await testApp.init();
-    return testApp;
+  function appFor(authUserId?: string) {
+    return createTestApp({
+      authUserId,
+      configure: (builder) =>
+        builder.overrideProvider(PrismaService).useValue(prismaMock),
+    });
   }
 
   describe('GET /api/v1/users/me', () => {
@@ -60,7 +49,7 @@ describe('Users (e2e)', () => {
 
     beforeEach(async () => {
       prismaMock.user.findUnique.mockResolvedValue(me);
-      app = await bootApp('user-1');
+      app = await appFor('user-1');
     });
 
     afterEach(async () => {
@@ -75,6 +64,51 @@ describe('Users (e2e)', () => {
     });
   });
 
+  describe('PATCH /api/v1/users/me/profile', () => {
+    let app: INestApplication<App>;
+
+    afterEach(async () => {
+      await app.close();
+    });
+
+    it('stores the trimmed intro for a teacher', async () => {
+      prismaMock.user.findUnique.mockResolvedValue(teacher);
+      const saved = { ...teacher, bio: 'I teach calculus.' };
+      prismaMock.user.update.mockResolvedValue(saved);
+      app = await appFor('teacher-1');
+
+      await request(app.getHttpServer())
+        .patch('/api/v1/users/me/profile')
+        .send({ bio: '  I teach calculus.  ' })
+        .expect(200)
+        .expect(saved);
+      expect(prismaMock.user.update).toHaveBeenCalledWith({
+        where: { id: 'teacher-1' },
+        data: { bio: 'I teach calculus.' },
+      });
+    });
+
+    it('forbids students from writing an intro', async () => {
+      prismaMock.user.findUnique.mockResolvedValue(me);
+      app = await appFor('user-1');
+
+      await request(app.getHttpServer())
+        .patch('/api/v1/users/me/profile')
+        .send({ bio: 'Not a teacher' })
+        .expect(403);
+    });
+
+    it('rejects an intro over the length limit', async () => {
+      prismaMock.user.findUnique.mockResolvedValue(teacher);
+      app = await appFor('teacher-1');
+
+      await request(app.getHttpServer())
+        .patch('/api/v1/users/me/profile')
+        .send({ bio: 'x'.repeat(301) })
+        .expect(400);
+    });
+  });
+
   describe('GET /api/v1/users', () => {
     let app: INestApplication<App>;
 
@@ -85,7 +119,7 @@ describe('Users (e2e)', () => {
     it('returns the user list for admins', async () => {
       prismaMock.user.findUnique.mockResolvedValue(admin);
       prismaMock.user.findMany.mockResolvedValue([me, admin]);
-      app = await bootApp('admin-1');
+      app = await appFor('admin-1');
 
       await request(app.getHttpServer())
         .get('/api/v1/users')
@@ -95,7 +129,7 @@ describe('Users (e2e)', () => {
 
     it('forbids non-admins through the real guard chain', async () => {
       prismaMock.user.findUnique.mockResolvedValue(me);
-      app = await bootApp('user-1');
+      app = await appFor('user-1');
 
       await request(app.getHttpServer()).get('/api/v1/users').expect(403);
     });

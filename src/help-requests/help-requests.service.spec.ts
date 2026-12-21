@@ -34,6 +34,10 @@ const mockPrismaService = {
     upsert: jest.fn(),
     findUnique: jest.fn(),
   },
+  helpRequestMessage: {
+    findMany: jest.fn(),
+    create: jest.fn(),
+  },
   helpRequestDecision: {
     upsert: jest.fn(),
   },
@@ -125,6 +129,7 @@ const mockNotificationsService = {
   notifyRequestAccepted: jest.fn(),
   notifySessionUpdated: jest.fn(),
   notifyFeedbackCreated: jest.fn(),
+  notifyMessageCreated: jest.fn(),
   escalateStaleRequests: jest.fn(),
 };
 
@@ -337,7 +342,7 @@ describe('HelpRequestsService', () => {
           subject: true,
           links: true,
           media: mediaSelect,
-          teacher: { select: { id: true, name: true } },
+          teacher: { select: { id: true, name: true, bio: true } },
           session: true,
           feedback: true,
         },
@@ -668,7 +673,7 @@ describe('HelpRequestsService', () => {
           links: true,
           media: mediaSelect,
           learner: { select: { id: true, name: true } },
-          teacher: { select: { id: true, name: true } },
+          teacher: { select: { id: true, name: true, bio: true } },
           session: true,
           feedback: true,
         },
@@ -950,6 +955,172 @@ describe('HelpRequestsService', () => {
       await expect(
         service.getFeedback('teacher-1', false, 'r-1'),
       ).resolves.toEqual(saved);
+    });
+  });
+
+  describe('messages', () => {
+    const threadRequest = {
+      learnerId: 'learner-1',
+      teacherId: 'teacher-1',
+    };
+    const message = {
+      id: 'm-1',
+      requestId: 'r-1',
+      authorId: 'teacher-1',
+      body: 'Share your working?',
+      createdAt: new Date(),
+      author: { id: 'teacher-1', name: 'Kofi' },
+    };
+
+    describe('listMessages', () => {
+      it('returns the thread to the learner', async () => {
+        prisma.helpRequest.findUnique.mockResolvedValue(threadRequest);
+        prisma.helpRequestMessage.findMany.mockResolvedValue([message]);
+
+        await expect(
+          service.listMessages('learner-1', false, 'r-1'),
+        ).resolves.toEqual([message]);
+        expect(prisma.helpRequestMessage.findMany).toHaveBeenCalledWith({
+          where: { requestId: 'r-1' },
+          include: { author: { select: { id: true, name: true } } },
+          orderBy: { createdAt: 'asc' },
+        });
+      });
+
+      it('returns the thread to the assigned teacher', async () => {
+        prisma.helpRequest.findUnique.mockResolvedValue(threadRequest);
+        prisma.helpRequestMessage.findMany.mockResolvedValue([message]);
+
+        await expect(
+          service.listMessages('teacher-1', false, 'r-1'),
+        ).resolves.toEqual([message]);
+      });
+
+      it('lets admins read any thread', async () => {
+        prisma.helpRequest.findUnique.mockResolvedValue(threadRequest);
+        prisma.helpRequestMessage.findMany.mockResolvedValue([message]);
+
+        await expect(
+          service.listMessages('admin-1', true, 'r-1'),
+        ).resolves.toEqual([message]);
+      });
+
+      it('404s for a subject teacher who is not on the thread', async () => {
+        prisma.helpRequest.findUnique.mockResolvedValue(threadRequest);
+
+        await expect(
+          service.listMessages('teacher-2', false, 'r-1'),
+        ).rejects.toThrow('Request r-1 not found');
+        expect(prisma.helpRequestMessage.findMany).not.toHaveBeenCalled();
+      });
+
+      it('404s for a missing request', async () => {
+        prisma.helpRequest.findUnique.mockResolvedValue(null);
+
+        await expect(
+          service.listMessages('learner-1', false, 'r-1'),
+        ).rejects.toThrow('Request r-1 not found');
+      });
+    });
+
+    describe('createMessage', () => {
+      it('lets the learner post and pings the teacher', async () => {
+        prisma.helpRequest.findUnique.mockResolvedValue(threadRequest);
+        prisma.helpRequestMessage.create.mockResolvedValue(message);
+
+        await expect(
+          service.createMessage('learner-1', 'r-1', {
+            body: '  Here is my working  ',
+          }),
+        ).resolves.toEqual(message);
+        expect(prisma.helpRequestMessage.create).toHaveBeenCalledWith({
+          data: {
+            requestId: 'r-1',
+            authorId: 'learner-1',
+            body: 'Here is my working',
+          },
+          include: { author: { select: { id: true, name: true } } },
+        });
+        expect(
+          mockNotificationsService.notifyMessageCreated,
+        ).toHaveBeenCalledWith(
+          'r-1',
+          'teacher-1',
+          'learner-1',
+          'Here is my working',
+        );
+      });
+
+      it('lets the assigned teacher post and pings the learner', async () => {
+        prisma.helpRequest.findUnique.mockResolvedValue(threadRequest);
+        prisma.helpRequestMessage.create.mockResolvedValue(message);
+
+        await service.createMessage('teacher-1', 'r-1', {
+          body: 'Share your working?',
+        });
+        expect(
+          mockNotificationsService.notifyMessageCreated,
+        ).toHaveBeenCalledWith(
+          'r-1',
+          'learner-1',
+          'teacher-1',
+          'Share your working?',
+        );
+      });
+
+      it('still returns the message when the ping fails', async () => {
+        prisma.helpRequest.findUnique.mockResolvedValue(threadRequest);
+        prisma.helpRequestMessage.create.mockResolvedValue(message);
+        mockNotificationsService.notifyMessageCreated.mockRejectedValue(
+          new Error('push down'),
+        );
+
+        await expect(
+          service.createMessage('learner-1', 'r-1', { body: 'Hi' }),
+        ).resolves.toEqual(message);
+      });
+
+      it('409s while no teacher has accepted', async () => {
+        prisma.helpRequest.findUnique.mockResolvedValue({
+          learnerId: 'learner-1',
+          teacherId: null,
+        });
+
+        await expect(
+          service.createMessage('learner-1', 'r-1', { body: 'Hi' }),
+        ).rejects.toThrow('Messages open once a teacher accepts this request');
+        expect(prisma.helpRequestMessage.create).not.toHaveBeenCalled();
+      });
+
+      it('404s for admins who are not participants (read-only)', async () => {
+        prisma.helpRequest.findUnique.mockResolvedValue(threadRequest);
+
+        await expect(
+          service.createMessage('admin-1', 'r-1', { body: 'Hi' }),
+        ).rejects.toThrow('Request r-1 not found');
+      });
+
+      it('404s for unrelated users and missing requests', async () => {
+        prisma.helpRequest.findUnique.mockResolvedValue(threadRequest);
+
+        await expect(
+          service.createMessage('teacher-2', 'r-1', { body: 'Hi' }),
+        ).rejects.toThrow('Request r-1 not found');
+
+        prisma.helpRequest.findUnique.mockResolvedValue(null);
+        await expect(
+          service.createMessage('learner-1', 'r-1', { body: 'Hi' }),
+        ).rejects.toThrow('Request r-1 not found');
+      });
+
+      it('400s on a blank body', async () => {
+        prisma.helpRequest.findUnique.mockResolvedValue(threadRequest);
+
+        await expect(
+          service.createMessage('learner-1', 'r-1', { body: '   ' }),
+        ).rejects.toThrow('Write a message first.');
+        expect(prisma.helpRequestMessage.create).not.toHaveBeenCalled();
+      });
     });
   });
 });

@@ -78,6 +78,19 @@ describe('SubjectsController', () => {
     });
   });
 
+  it('findAll treats a null auth result as anonymous', async () => {
+    service.findAll.mockResolvedValue([]);
+
+    // Clerk's handshake state makes the callable return null instead of an
+    // auth object; reading `.userId` off it must not throw a 500.
+    const request = { auth: () => null } as unknown as Request;
+    await expect(controller.findAll(undefined, request)).resolves.toEqual([]);
+    expect(service.findAll).toHaveBeenCalledWith({
+      includeInactive: false,
+      clerkId: null,
+    });
+  });
+
   it('findOne delegates to the service', async () => {
     const subject = { id: '1', name: 'Mathematics' };
     service.findOne.mockResolvedValue(subject);

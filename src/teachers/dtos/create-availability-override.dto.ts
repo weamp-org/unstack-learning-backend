@@ -2,8 +2,8 @@ import { ApiProperty } from '@nestjs/swagger';
 import { IsEnum, IsOptional, IsString, Matches } from 'class-validator';
 
 import { AvailabilityOverrideKind } from '../../generated/prisma/enums.js';
+import { TIME_PATTERN } from '../availability-time.js';
 
-const TIME_PATTERN = /^\d{2}:\d{2}$/;
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 
 export class CreateAvailabilityOverrideDto {

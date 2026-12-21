@@ -98,6 +98,11 @@ export function isAvailableNow(
   overrides: AvailabilityOverrideLike[] = [],
   now: Date = new Date(),
 ): boolean {
+  // Evaluated as a set, not first-match: two overrides can legitimately cover
+  // the same instant (for example, different timezones with local windows that
+  // do not look like they overlap lexicographically). The documented rule is
+  // that UNAVAILABLE always wins, so row order must never decide the answer.
+  let hasAvailableOverride = false;
   for (const override of overrides) {
     const parts = partsInTimezone(now, override.timezone);
     if (parts === null) continue;
@@ -105,9 +110,11 @@ export function isAvailableNow(
       parts.dateStr === override.date &&
       covers(override.startTime, override.endTime, parts.hhmm)
     ) {
-      return override.kind === 'AVAILABLE';
+      if (override.kind === 'UNAVAILABLE') return false;
+      hasAvailableOverride = true;
     }
   }
+  if (hasAvailableOverride) return true;
   return windows.some((window) => {
     const parts = partsInTimezone(now, window.timezone);
     if (parts === null) return true;

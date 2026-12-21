@@ -3,6 +3,7 @@ import { Test, TestingModule } from '@nestjs/testing';
 
 import { UsersController } from './users.controller';
 import { UsersService } from './users.service';
+import { UpdateProfileDto } from './dtos/update-profile.dto';
 import { UpdateUserRoleDto } from './dtos/update-user-role.dto';
 import { ClerkAuthGuard } from '../clerk-auth/clerk-auth.guard';
 import { RolesGuard } from '../roles/roles.guard';
@@ -12,6 +13,7 @@ describe('UsersController', () => {
   let controller: UsersController;
   let service: {
     updateRole: jest.Mock;
+    updateProfile: jest.Mock;
     findMe: jest.Mock;
     findAll: jest.Mock;
   };
@@ -24,6 +26,7 @@ describe('UsersController', () => {
           provide: UsersService,
           useValue: {
             updateRole: jest.fn(),
+            updateProfile: jest.fn(),
             findMe: jest.fn(),
             findAll: jest.fn(),
           },
@@ -58,6 +61,28 @@ describe('UsersController', () => {
     it('throws UnauthorizedException without a caller id', () => {
       expect(() => controller.findMe(null)).toThrow(UnauthorizedException);
       expect(service.findMe).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('updateProfile', () => {
+    it('delegates to service.updateProfile with the caller id and bio', async () => {
+      const dto: UpdateProfileDto = { bio: 'I teach calculus.' };
+      service.updateProfile.mockResolvedValue('result');
+
+      const result = await controller.updateProfile(dto, 'clerk_123');
+
+      expect(service.updateProfile).toHaveBeenCalledWith(
+        'clerk_123',
+        'I teach calculus.',
+      );
+      expect(result).toBe('result');
+    });
+
+    it('throws UnauthorizedException without a caller id', () => {
+      expect(() =>
+        controller.updateProfile({ bio: 'I teach calculus.' }, null),
+      ).toThrow(UnauthorizedException);
+      expect(service.updateProfile).not.toHaveBeenCalled();
     });
   });
 

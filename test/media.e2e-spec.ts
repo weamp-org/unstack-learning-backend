@@ -1,13 +1,10 @@
-import { INestApplication, UnauthorizedException } from '@nestjs/common';
-import { Test } from '@nestjs/testing';
-import type { NextFunction, Request, Response } from 'express';
+import { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import { App } from 'supertest/types';
 
-import { AppModule } from './../src/app.module';
-import { ClerkAuthGuard } from './../src/clerk-auth/clerk-auth.guard';
 import { PrismaService } from './../src/prisma/prisma.service';
 import { StorageService } from './../src/storage/storage.service';
+import { createTestApp } from './utils/create-test-app';
 
 describe('Media (e2e)', () => {
   const uploadRow = {
@@ -47,35 +44,19 @@ describe('Media (e2e)', () => {
     removeMany: jest.fn(),
   };
 
-  async function bootApp(
+  function appFor(
     options: { deny?: boolean; authUserId?: string } = {},
   ): Promise<INestApplication<App>> {
-    const moduleBuilder = Test.createTestingModule({ imports: [AppModule] })
-      .overrideProvider(PrismaService)
-      .useValue(prismaMock)
-      .overrideProvider(StorageService)
-      .useValue(storageMock);
-    if (options.deny) {
-      moduleBuilder.overrideGuard(ClerkAuthGuard).useValue({
-        canActivate: () => {
-          throw new UnauthorizedException();
-        },
-      });
-    }
-    const moduleFixture = await moduleBuilder.compile();
-    const testApp = moduleFixture.createNestApplication();
-    testApp.setGlobalPrefix('api/v1');
-    if (options.authUserId) {
-      const userId = options.authUserId;
-      const stubAuth = () => ({ userId, tokenType: 'session_token' });
-      Object.assign(stubAuth, { [Symbol.for('@clerk/express.auth')]: true });
-      testApp.use((req: Request, _res: Response, next: NextFunction) => {
-        (req as unknown as Record<string, unknown>).auth = stubAuth;
-        next();
-      });
-    }
-    await testApp.init();
-    return testApp;
+    return createTestApp({
+      denyAuth: options.deny,
+      authUserId: options.authUserId,
+      configure: (builder) =>
+        builder
+          .overrideProvider(PrismaService)
+          .useValue(prismaMock)
+          .overrideProvider(StorageService)
+          .useValue(storageMock),
+    });
   }
 
   beforeEach(() => {
@@ -93,7 +74,7 @@ describe('Media (e2e)', () => {
     let app: INestApplication<App>;
 
     beforeEach(async () => {
-      app = await bootApp({ authUserId: 'user-1' });
+      app = await appFor({ authUserId: 'user-1' });
     });
 
     afterEach(async () => {
@@ -178,7 +159,7 @@ describe('Media (e2e)', () => {
   });
 
   it('rejects callers the guard turns away', async () => {
-    const app = await bootApp({ deny: true, authUserId: 'user-1' });
+    const app = await appFor({ deny: true, authUserId: 'user-1' });
     await request(app.getHttpServer())
       .post('/api/v1/media/uploads')
       .send({ kind: 'IMAGE', contentType: 'image/jpeg', byteSize: 1000 })

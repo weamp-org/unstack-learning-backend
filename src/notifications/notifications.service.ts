@@ -395,6 +395,55 @@ export class NotificationsService {
     return row;
   }
 
+  /// Pings the other participant about a new thread message. The inbox row is
+  /// shared per (recipient, request, type), so each message bumps the existing
+  /// row back to the top as unread and re-alerts instead of stacking rows.
+  async notifyMessageCreated(
+    requestId: string,
+    recipientId: string,
+    actorId: string,
+    body: string,
+  ) {
+    if (recipientId === actorId) return null;
+    const row = await this.prisma.notification.upsert({
+      where: {
+        recipientId_requestId_type: {
+          recipientId,
+          requestId,
+          type: NotificationType.MESSAGE_CREATED,
+        },
+      },
+      update: {
+        actorId,
+        readAt: null,
+        archivedAt: null,
+        createdAt: new Date(),
+      },
+      create: {
+        recipientId,
+        type: NotificationType.MESSAGE_CREATED,
+        requestId,
+        actorId,
+      },
+    });
+    const actor = await this.prisma.user.findUnique({
+      where: { id: actorId },
+      select: { name: true },
+    });
+    const normalized = body.replace(/\s+/g, ' ').trim();
+    const snippet =
+      normalized.length > 140 ? `${normalized.slice(0, 139)}…` : normalized;
+    await this.pushToUsers([recipientId], {
+      title: `New message from ${actor?.name ?? 'Someone'}`,
+      body: snippet,
+      url: `/requests/${requestId}`,
+      tag: `request-${requestId}-message`,
+      vibrate: [100],
+      renotify: true,
+    });
+    return row;
+  }
+
   /// Notifies every eligible teacher/admin who still lacks a REQUEST_CREATED
   /// row for each stale OPEN request, regardless of availability. One row per
   /// (recipient, request, type) keeps re-runs idempotent.

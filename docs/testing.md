@@ -101,7 +101,9 @@ describe('UsersService', () => {
 
 #### Testing controllers
 
-Mock the service and inject it:
+Mock the service, inject it, and stub the guards that decorate guarded
+controllers. Without the overrides Nest cannot resolve the guards' own
+dependencies and module compilation fails.
 
 ```ts
 const mockUsersService = {
@@ -116,7 +118,12 @@ beforeEach(async () => {
   const module = await Test.createTestingModule({
     controllers: [UsersController],
     providers: [{ provide: UsersService, useValue: mockUsersService }],
-  }).compile();
+  })
+    .overrideGuard(ClerkAuthGuard)
+    .useValue({ canActivate: () => true })
+    .overrideGuard(RolesGuard)
+    .useValue({ canActivate: () => true })
+    .compile();
 
   controller = module.get(UsersController);
 });
@@ -146,13 +153,21 @@ beforeEach(async () => {
 });
 ```
 
-For testing guard logic, create a mock `ExecutionContext`:
+For testing guard logic, create a mock `ExecutionContext` whose `req.auth` is a
+branded callable — `getAuth()` rejects a plain `{ userId }` object. Returning
+`null` from the callable mimics Clerk's handshake state.
 
 ```ts
+const stubAuth = (userId: string | null) =>
+  Object.assign(
+    () => (userId ? { userId, tokenType: 'session_token' } : null),
+    { [Symbol.for('@clerk/express.auth')]: true },
+  );
+
 const mockContext = (userId: string | null) =>
   ({
     switchToHttp: () => ({
-      getRequest: () => ({ auth: { userId } }),
+      getRequest: () => ({ auth: stubAuth(userId) }),
     }),
     getHandler: () => null,
     getClass: () => null,
@@ -169,28 +184,53 @@ const mockContext = (userId: string | null) =>
   "rootDir": ".",
   "testEnvironment": "node",
   "testRegex": ".e2e-spec.ts$",
-  "transform": { "^.+\\.(t|j)s$": "ts-jest" }
+  "setupFiles": ["<rootDir>/setup-e2e.ts"],
+  "transform": { "^.+\\.(t|j)s$": "ts-jest" },
+  "moduleNameMapper": {
+    "^src/(.*)$": "<rootDir>/../src/$1",
+    "^(\\.{1,2}/.*)\\.js$": "$1"
+  }
 }
 ```
 
 ### Patterns
 
-Create the app using `Test.createTestingModule` and override providers to avoid real database connections:
+E2E tests use a shared bootstrap from `test/utils/create-test-app.ts`. It
+creates the Nest application with the same `rawBody: true` factory option as
+`src/main.ts`, then applies the shared HTTP configuration from
+`src/app.setup.ts` — the `/api/v1` global prefix and the production
+`ValidationPipe` — so DTO validation, request transformation and webhook raw
+bodies are actually exercised.
 
 ```ts
-beforeAll(async () => {
-  const moduleFixture = await Test.createTestingModule({
-    imports: [AppModule],
-  })
-    .overrideProvider(PrismaService)
-    .useValue({})
-    .compile();
+import { createTestApp } from './utils/create-test-app';
 
-  app = moduleFixture.createNestApplication();
-  app.setGlobalPrefix('api/v1');
-  await app.init();
+beforeEach(async () => {
+  app = await createTestApp({
+    authUserId: 'learner-1',
+    configure: (builder) =>
+      builder.overrideProvider(PrismaService).useValue(prismaMock),
+  });
 });
 ```
+
+`clerkMiddleware()`, CORS, Swagger and the pino `LoggerErrorInterceptor` stay in
+`src/main.ts` and are not covered by e2e; verify them manually. Any other
+application-wide HTTP configuration belongs in `src/app.setup.ts` so production
+and tests cannot drift.
+
+Use `authUserId` for signed-in cases: it installs the branded `req.auth` stub
+that lets the real `ClerkAuthGuard`/`RolesGuard` chain run without Clerk keys.
+It also accepts a `(req) => userId` resolver when one booted app must serve
+several callers, as the rate-limit tests do. Use `denyAuth: true` for anonymous
+cases; it replaces the real guard with a deny stub, because e2e never runs
+`clerkMiddleware()` and `getAuth()` would otherwise throw (500) instead of
+returning 401.
+
+DTO validation happens before the controller, so a request with an unexpected
+field or an invalid value returns 400 even when the service mock would accept
+it. Add boundary tests in `test/dto-validation.e2e-spec.ts` when adding a new
+DTO.
 
 Use Supertest for HTTP assertions:
 
@@ -205,7 +245,15 @@ it('GET /api/v1', () => {
 
 ### Tips
 
-- Always call `await app.close()` in `afterAll` to clean up
+- Always call `await app.close()` in `afterAll`/`afterEach` to clean up
 - Override any provider that makes external connections (database, Clerk API)
-- Set up the global prefix in tests if the app uses one, or the routes will 404
-- Importing `AppModule` triggers `ConfigModule` validation; `test/setup-e2e.ts` (wired via `setupFiles` in `jest-e2e.json`) provides a dummy `DATABASE_URL` for environments without env files
+- Do not call `setGlobalPrefix` or install pipes in a spec; `createTestApp`
+  owns that configuration
+- `test/setup-e2e.ts` (wired via `setupFiles`) supplies dummy env values for
+  providers that validate configuration at construction. It also sets
+  `LOG_LEVEL=silent` so pino's pretty-print transport worker cannot outlive the
+  Jest process after a high-volume suite; override `LOG_LEVEL` when debugging
+- Global rate limiting is covered in `test/throttling.e2e-spec.ts`; its `LIMIT`
+  must stay in sync with the `ThrottlerModule` options in `src/app.module.ts`
+- Run `pnpm exec jest --config ./test/jest-e2e.json --randomize` to check that
+  suites do not depend on execution order

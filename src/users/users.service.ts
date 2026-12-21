@@ -16,6 +16,15 @@ export class UsersService {
     });
   }
 
+  async updateProfile(clerkId: string, bio: string) {
+    const trimmed = bio.trim();
+    // Empty intro is stored as null so "no bio" has one representation.
+    return this.prisma.user.update({
+      where: { id: clerkId },
+      data: { bio: trimmed.length > 0 ? trimmed : null },
+    });
+  }
+
   async findMe(clerkId: string) {
     const user = await this.prisma.user.findUnique({ where: { id: clerkId } });
     if (!user) throw new NotFoundException(`User ${clerkId} not found`);

@@ -1,24 +1,20 @@
-import { Test, TestingModule } from '@nestjs/testing';
 import { INestApplication } from '@nestjs/common';
+import type { Request, Response } from 'express';
 import request from 'supertest';
 import { App } from 'supertest/types';
-import { AppModule } from './../src/app.module';
+
 import { PrismaService } from './../src/prisma/prisma.service';
+import { WebhooksService } from './../src/webhooks/webhooks.service';
+import { createTestApp } from './utils/create-test-app';
 
 describe('AppController (e2e)', () => {
   let app: INestApplication<App>;
 
   beforeEach(async () => {
-    const moduleFixture: TestingModule = await Test.createTestingModule({
-      imports: [AppModule],
-    })
-      .overrideProvider(PrismaService)
-      .useValue({})
-      .compile();
-
-    app = moduleFixture.createNestApplication();
-    app.setGlobalPrefix('api/v1');
-    await app.init();
+    app = await createTestApp({
+      configure: (builder) =>
+        builder.overrideProvider(PrismaService).useValue({}),
+    });
   });
 
   it('/api/v1 (GET)', () => {
@@ -39,6 +35,40 @@ describe('AppController (e2e)', () => {
       .get('/api/v1/')
       .expect(200)
       .expect('x-request-id', /.+/);
+  });
+
+  // Webhook signature verification reads the unparsed bytes. Production boots
+  // with `rawBody: true`; createTestApp must do the same or signature checks
+  // would pass in tests and fail in production (or vice versa).
+  it('preserves the raw request body for webhook handlers', async () => {
+    let rawBody: Buffer | undefined;
+    const webhookApp = await createTestApp({
+      configure: (builder) =>
+        builder
+          .overrideProvider(PrismaService)
+          .useValue({})
+          .overrideProvider(WebhooksService)
+          .useValue({
+            handleClerkWebhook: (
+              req: Request & { rawBody?: Buffer },
+              res: Response,
+            ) => {
+              rawBody = req.rawBody;
+              res.sendStatus(204);
+            },
+          }),
+    });
+
+    try {
+      await request(webhookApp.getHttpServer())
+        .post('/api/v1/webhooks/clerk')
+        .send({ type: 'user.created', data: { id: 'clerk_1' } })
+        .expect(204);
+
+      expect(rawBody?.toString()).toContain('"type":"user.created"');
+    } finally {
+      await webhookApp.close();
+    }
   });
 
   afterEach(async () => {

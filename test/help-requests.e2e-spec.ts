@@ -1,14 +1,11 @@
-import { INestApplication, UnauthorizedException } from '@nestjs/common';
-import { Test } from '@nestjs/testing';
-import type { NextFunction, Request, Response } from 'express';
+import { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import { App } from 'supertest/types';
 
-import { AppModule } from './../src/app.module';
-import { ClerkAuthGuard } from './../src/clerk-auth/clerk-auth.guard';
 import { NotificationsService } from './../src/notifications/notifications.service';
 import { PrismaService } from './../src/prisma/prisma.service';
 import { PushService } from './../src/push/push.service';
+import { createTestApp } from './utils/create-test-app';
 
 describe('HelpRequests (e2e)', () => {
   const subject = { id: 's-1', name: 'Biology', isActive: true };
@@ -76,6 +73,10 @@ describe('HelpRequests (e2e)', () => {
       upsert: jest.fn(),
       findUnique: jest.fn(),
     },
+    helpRequestMessage: {
+      findMany: jest.fn(),
+      create: jest.fn(),
+    },
     helpSession: {
       create: jest.fn(),
       update: jest.fn(),
@@ -93,6 +94,7 @@ describe('HelpRequests (e2e)', () => {
     notifyRequestAccepted: jest.fn(),
     notifySessionUpdated: jest.fn(),
     notifyFeedbackCreated: jest.fn(),
+    notifyMessageCreated: jest.fn(),
     escalateStaleRequests: jest.fn(),
   };
 
@@ -103,41 +105,21 @@ describe('HelpRequests (e2e)', () => {
     sendTest: jest.fn(),
   };
 
-  async function bootApp(
+  function appFor(
     options: { deny?: boolean; authUserId?: string } = {},
   ): Promise<INestApplication<App>> {
-    const moduleBuilder = Test.createTestingModule({ imports: [AppModule] })
-      .overrideProvider(PrismaService)
-      .useValue(prismaMock)
-      .overrideProvider(NotificationsService)
-      .useValue(notificationsMock)
-      .overrideProvider(PushService)
-      .useValue(pushMock);
-    if (options.deny) {
-      // Stand-in for the real ClerkAuthGuard (see test/subjects.e2e-spec.ts):
-      // proves the route is guard-wired without Clerk keys.
-      moduleBuilder.overrideGuard(ClerkAuthGuard).useValue({
-        canActivate: () => {
-          throw new UnauthorizedException();
-        },
-      });
-    }
-    const moduleFixture = await moduleBuilder.compile();
-    const testApp = moduleFixture.createNestApplication();
-    testApp.setGlobalPrefix('api/v1');
-    if (options.authUserId) {
-      // Branded stub-auth middleware (see test/users.e2e-spec.ts): lets the
-      // real guard chain run without Clerk keys or network.
-      const userId = options.authUserId;
-      const stubAuth = () => ({ userId, tokenType: 'session_token' });
-      Object.assign(stubAuth, { [Symbol.for('@clerk/express.auth')]: true });
-      testApp.use((req: Request, _res: Response, next: NextFunction) => {
-        (req as unknown as Record<string, unknown>).auth = stubAuth;
-        next();
-      });
-    }
-    await testApp.init();
-    return testApp;
+    return createTestApp({
+      denyAuth: options.deny,
+      authUserId: options.authUserId,
+      configure: (builder) =>
+        builder
+          .overrideProvider(PrismaService)
+          .useValue(prismaMock)
+          .overrideProvider(NotificationsService)
+          .useValue(notificationsMock)
+          .overrideProvider(PushService)
+          .useValue(pushMock),
+    });
   }
 
   describe('as a learner', () => {
@@ -145,7 +127,7 @@ describe('HelpRequests (e2e)', () => {
 
     beforeEach(async () => {
       prismaMock.user.findUnique.mockResolvedValue({ role: 'STUDENT' });
-      app = await bootApp({ authUserId: 'learner-1' });
+      app = await appFor({ authUserId: 'learner-1' });
     });
 
     afterEach(async () => {
@@ -236,7 +218,7 @@ describe('HelpRequests (e2e)', () => {
 
     beforeEach(async () => {
       prismaMock.user.findUnique.mockResolvedValue({ role: 'TEACHER' });
-      app = await bootApp({ authUserId: 'teacher-1' });
+      app = await appFor({ authUserId: 'teacher-1' });
     });
 
     afterEach(async () => {
@@ -276,7 +258,7 @@ describe('HelpRequests (e2e)', () => {
 
     beforeEach(async () => {
       prismaMock.user.findUnique.mockResolvedValue({ role: 'TEACHER' });
-      app = await bootApp({ authUserId: 'teacher-1' });
+      app = await appFor({ authUserId: 'teacher-1' });
     });
 
     afterEach(async () => {
@@ -362,7 +344,7 @@ describe('HelpRequests (e2e)', () => {
 
     beforeEach(async () => {
       prismaMock.user.findUnique.mockResolvedValue({ role: 'TEACHER' });
-      app = await bootApp({ authUserId: 'teacher-1' });
+      app = await appFor({ authUserId: 'teacher-1' });
     });
 
     afterEach(async () => {
@@ -391,7 +373,7 @@ describe('HelpRequests (e2e)', () => {
       prismaMock.user.findUnique.mockResolvedValue({ role: 'TEACHER' });
       prismaMock.teacherSubject.findFirst.mockResolvedValue(null);
 
-      const otherApp = await bootApp({ authUserId: 'teacher-2' });
+      const otherApp = await appFor({ authUserId: 'teacher-2' });
       try {
         await request(otherApp.getHttpServer())
           .patch('/api/v1/requests/r-1/session')
@@ -408,7 +390,7 @@ describe('HelpRequests (e2e)', () => {
 
     beforeEach(async () => {
       prismaMock.user.findUnique.mockResolvedValue({ role: 'STUDENT' });
-      app = await bootApp({ authUserId: 'learner-1' });
+      app = await appFor({ authUserId: 'learner-1' });
     });
 
     afterEach(async () => {
@@ -433,7 +415,7 @@ describe('HelpRequests (e2e)', () => {
 
     beforeEach(async () => {
       prismaMock.user.findUnique.mockResolvedValue({ role: 'STUDENT' });
-      app = await bootApp({ authUserId: 'learner-1' });
+      app = await appFor({ authUserId: 'learner-1' });
     });
 
     afterEach(async () => {
@@ -476,7 +458,7 @@ describe('HelpRequests (e2e)', () => {
 
     beforeEach(async () => {
       prismaMock.user.findUnique.mockResolvedValue({ role: 'STUDENT' });
-      app = await bootApp({ authUserId: 'learner-1' });
+      app = await appFor({ authUserId: 'learner-1' });
     });
 
     afterEach(async () => {
@@ -532,11 +514,111 @@ describe('HelpRequests (e2e)', () => {
     });
   });
 
+  describe('messages', () => {
+    const accepted = {
+      learnerId: 'learner-1',
+      teacherId: 'teacher-1',
+      status: 'ACCEPTED',
+    };
+    const message = {
+      id: 'm-1',
+      requestId: 'r-1',
+      authorId: 'teacher-1',
+      body: 'Share your working?',
+      createdAt: '2026-01-01T00:00:00.000Z',
+      author: { id: 'teacher-1', name: 'Kofi' },
+    };
+
+    it('learner reads and posts to the thread', async () => {
+      prismaMock.user.findUnique.mockResolvedValue({ role: 'STUDENT' });
+      prismaMock.helpRequest.findUnique.mockResolvedValue(accepted);
+      prismaMock.helpRequestMessage.findMany.mockResolvedValue([message]);
+      prismaMock.helpRequestMessage.create.mockResolvedValue(message);
+      const app = await appFor({ authUserId: 'learner-1' });
+      try {
+        await request(app.getHttpServer())
+          .get('/api/v1/requests/r-1/messages')
+          .expect(200)
+          .expect([message]);
+
+        await request(app.getHttpServer())
+          .post('/api/v1/requests/r-1/messages')
+          .send({ body: '  Here is my working  ' })
+          .expect(201)
+          .expect(message);
+        expect(notificationsMock.notifyMessageCreated).toHaveBeenCalledWith(
+          'r-1',
+          'teacher-1',
+          'learner-1',
+          'Here is my working',
+        );
+      } finally {
+        await app.close();
+      }
+    });
+
+    it('rejects an empty body and a thread with no teacher yet', async () => {
+      prismaMock.user.findUnique.mockResolvedValue({ role: 'STUDENT' });
+      prismaMock.helpRequest.findUnique.mockResolvedValue({
+        learnerId: 'learner-1',
+        teacherId: null,
+        status: 'OPEN',
+      });
+      const app = await appFor({ authUserId: 'learner-1' });
+      try {
+        await request(app.getHttpServer())
+          .post('/api/v1/requests/r-1/messages')
+          .send({ body: '' })
+          .expect(400);
+
+        await request(app.getHttpServer())
+          .post('/api/v1/requests/r-1/messages')
+          .send({ body: 'Hi' })
+          .expect(409);
+      } finally {
+        await app.close();
+      }
+    });
+
+    it('hides the thread from unrelated teachers', async () => {
+      prismaMock.user.findUnique.mockResolvedValue({ role: 'TEACHER' });
+      prismaMock.helpRequest.findUnique.mockResolvedValue(accepted);
+      const app = await appFor({ authUserId: 'teacher-2' });
+      try {
+        await request(app.getHttpServer())
+          .get('/api/v1/requests/r-1/messages')
+          .expect(404);
+      } finally {
+        await app.close();
+      }
+    });
+
+    it('lets admins read but not post', async () => {
+      prismaMock.user.findUnique.mockResolvedValue({ role: 'ADMIN' });
+      prismaMock.helpRequest.findUnique.mockResolvedValue(accepted);
+      prismaMock.helpRequestMessage.findMany.mockResolvedValue([message]);
+      const app = await appFor({ authUserId: 'admin-1' });
+      try {
+        await request(app.getHttpServer())
+          .get('/api/v1/requests/r-1/messages')
+          .expect(200)
+          .expect([message]);
+
+        await request(app.getHttpServer())
+          .post('/api/v1/requests/r-1/messages')
+          .send({ body: 'Hi' })
+          .expect(404);
+      } finally {
+        await app.close();
+      }
+    });
+  });
+
   describe('anonymous', () => {
     let app: INestApplication<App>;
 
     beforeEach(async () => {
-      app = await bootApp({ deny: true });
+      app = await appFor({ deny: true });
     });
 
     afterEach(async () => {

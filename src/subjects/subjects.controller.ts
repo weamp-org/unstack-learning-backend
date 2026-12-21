@@ -48,14 +48,15 @@ export class SubjectsController {
   ) {
     // req.auth is a function once clerkMiddleware() ran (production); it is
     // absent in e2e, where getAuth() would throw — so call it directly
-    // instead of getAuth(). Callers without usable auth simply get the
-    // active-only list.
+    // instead of getAuth(). It also returns null while a Clerk handshake is
+    // pending, so use optional chaining twice; callers without usable auth
+    // simply get the active-only list.
     const auth = (
       request as Request & {
-        auth?: () => { userId?: string | null };
+        auth?: () => { userId?: string | null } | null;
       }
     ).auth;
-    const clerkId = auth?.().userId ?? null;
+    const clerkId = auth?.()?.userId ?? null;
     return this.subjectsService.findAll({
       includeInactive: includeInactive === 'true',
       clerkId,
