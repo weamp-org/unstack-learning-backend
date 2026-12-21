@@ -216,6 +216,18 @@ export class HelpRequestsService {
     );
   }
 
+  /// Level to prefill on the next request form: whatever the learner's most
+  /// recent request said, including blank. If they cleared it last time, an
+  /// older value must not resurface.
+  async findLastLevel(clerkId: string) {
+    const last = await this.prisma.helpRequest.findFirst({
+      where: { learnerId: clerkId },
+      orderBy: { createdAt: 'desc' },
+      select: { level: true },
+    });
+    return { level: last?.level ?? null };
+  }
+
   async findOneFor(clerkId: string, id: string) {
     const request = await this.prisma.helpRequest.findUnique({
       where: { id },

@@ -57,6 +57,7 @@ describe('HelpRequests (e2e)', () => {
     helpRequest: {
       create: jest.fn(),
       findMany: jest.fn(),
+      findFirst: jest.fn(),
       findUnique: jest.fn(),
       findUniqueOrThrow: jest.fn(),
       update: jest.fn(),
@@ -197,6 +198,29 @@ describe('HelpRequests (e2e)', () => {
       expect(prismaMock.helpRequest.findMany).toHaveBeenLastCalledWith(
         expect.objectContaining({ where: { learnerId: 'learner-1' } }),
       );
+    });
+
+    it('GET /api/v1/requests/me/last-level returns the latest level', async () => {
+      prismaMock.helpRequest.findFirst.mockResolvedValue({ level: 'SHS 2' });
+
+      await request(app.getHttpServer())
+        .get('/api/v1/requests/me/last-level')
+        .expect(200)
+        .expect({ level: 'SHS 2' });
+      expect(prismaMock.helpRequest.findFirst).toHaveBeenCalledWith({
+        where: { learnerId: 'learner-1' },
+        orderBy: { createdAt: 'desc' },
+        select: { level: true },
+      });
+    });
+
+    it('GET /api/v1/requests/me/last-level returns null without requests', async () => {
+      prismaMock.helpRequest.findFirst.mockResolvedValue(null);
+
+      await request(app.getHttpServer())
+        .get('/api/v1/requests/me/last-level')
+        .expect(200)
+        .expect({ level: null });
     });
 
     it('GET /api/v1/requests/:id hides other learners requests', async () => {

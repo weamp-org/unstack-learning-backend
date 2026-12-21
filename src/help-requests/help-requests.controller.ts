@@ -44,6 +44,12 @@ export class HelpRequestsController {
     return this.helpRequestsService.findMine(clerkId);
   }
 
+  @Get('me/last-level')
+  findLastLevel(@UserClerkId() clerkId: string | null) {
+    if (clerkId === null) throw new UnauthorizedException();
+    return this.helpRequestsService.findLastLevel(clerkId);
+  }
+
   @Roles(UserRole.TEACHER, UserRole.ADMIN)
   @Get('queue')
   findQueue(@UserClerkId() clerkId: string | null) {

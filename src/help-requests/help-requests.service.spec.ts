@@ -22,6 +22,7 @@ const mockPrismaService = {
   helpRequest: {
     create: jest.fn(),
     findMany: jest.fn(),
+    findFirst: jest.fn(),
     findUnique: jest.fn(),
     findUniqueOrThrow: jest.fn(),
     update: jest.fn(),
@@ -364,6 +365,37 @@ describe('HelpRequestsService', () => {
           feedback: true,
         },
         orderBy: { createdAt: 'desc' },
+      });
+    });
+  });
+
+  describe('findLastLevel', () => {
+    it('returns the level from the most recent request', async () => {
+      prisma.helpRequest.findFirst.mockResolvedValue({ level: 'SHS 2' });
+
+      await expect(service.findLastLevel('learner-1')).resolves.toEqual({
+        level: 'SHS 2',
+      });
+      expect(prisma.helpRequest.findFirst).toHaveBeenCalledWith({
+        where: { learnerId: 'learner-1' },
+        orderBy: { createdAt: 'desc' },
+        select: { level: true },
+      });
+    });
+
+    it('returns null when there are no requests', async () => {
+      prisma.helpRequest.findFirst.mockResolvedValue(null);
+
+      await expect(service.findLastLevel('learner-1')).resolves.toEqual({
+        level: null,
+      });
+    });
+
+    it('returns null when the latest request had no level', async () => {
+      prisma.helpRequest.findFirst.mockResolvedValue({ level: null });
+
+      await expect(service.findLastLevel('learner-1')).resolves.toEqual({
+        level: null,
       });
     });
   });
