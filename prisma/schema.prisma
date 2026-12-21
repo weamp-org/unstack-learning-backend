@@ -26,6 +26,11 @@ model User {
   /// one; students never display it.
   bio String?
 
+  /// Optional, learner-written school name (free text for now). Shown only to
+  /// the teacher assigned to their request and to admins, and counted in
+  /// aggregate on the admin schools card.
+  school String?
+
   teachingSubjects TeacherSubject[]
   availability     TeacherAvailability[]
   availabilityOverrides TeacherAvailabilityOverride[]
@@ -37,6 +42,7 @@ model User {
   pushSubscriptions PushSubscription[]
   mediaUploads     MediaUpload[]        @relation("MediaOwner")
   requestMessages  HelpRequestMessage[] @relation("MessageAuthor")
+  subjectWishes    SubjectWish[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -54,6 +60,23 @@ model Subject {
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+}
+
+/// A subject a learner wanted help with that isn't in the catalog yet.
+/// Deliberately separate from Subject: a wish can never receive requests or
+/// teacher assignments — it's demand data for admins. Rows are grouped by
+/// normalizedName so "further maths" and "Further  Maths" count as one, and
+/// the unique key stops one learner from inflating a count by resubmitting.
+model SubjectWish {
+  id             String   @id @default(cuid())
+  learnerId      String
+  learner        User     @relation(fields: [learnerId], references: [id], onDelete: Cascade)
+  name           String
+  normalizedName String
+  createdAt      DateTime @default(now())
+
+  @@unique([learnerId, normalizedName])
+  @@index([normalizedName])
 }
 
 /// Links teachers to the subjects they can help with. Pure link table: no
@@ -112,6 +135,9 @@ model HelpRequest {
   subjectId String
   subject   Subject  @relation(fields: [subjectId], references: [id], onDelete: Restrict)
   topic     String
+  /// Optional class/level the learner is asking from ("SHS 2", "university
+  /// year 1"). Lives on the request, not the user, so it never goes stale.
+  level     String?
   details   String?
   links     HelpLink[]
   media     MediaUpload[]

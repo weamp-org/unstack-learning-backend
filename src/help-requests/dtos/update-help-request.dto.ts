@@ -23,6 +23,15 @@ export class UpdateHelpRequestDto {
   @IsOptional()
   topic?: string;
 
+  /** Class or level you're asking from. Send an empty string to clear it.
+   * @example 'SHS 2'
+   */
+  @ApiProperty({ example: 'SHS 2', required: false, maxLength: 60 })
+  @IsString()
+  @MaxLength(60)
+  @IsOptional()
+  level?: string;
+
   /** Free-form context (Markdown supported).
    * @example 'I can do u-substitution but LIATE ordering confuses me…'
    */

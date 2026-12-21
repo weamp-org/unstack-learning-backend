@@ -36,15 +36,16 @@ export class UsersController {
   }
 
   // Also before ':id/role': both routes are PATCH with two segments, so 'me'
-  // would otherwise be read as the :id param.
-  @Roles(UserRole.TEACHER, UserRole.ADMIN)
+  // would otherwise be read as the :id param. Any authenticated user may edit
+  // their own profile: bio is only displayed for teachers and school only for
+  // learners, so the endpoint needs no role branching.
   @Patch('me/profile')
   updateProfile(
     @Body() dto: UpdateProfileDto,
     @UserClerkId() clerkId: string | null,
   ) {
     if (clerkId === null) throw new UnauthorizedException();
-    return this.usersService.updateProfile(clerkId, dto.bio);
+    return this.usersService.updateProfile(clerkId, dto);
   }
 
   @Roles(UserRole.ADMIN)

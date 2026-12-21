@@ -26,6 +26,10 @@ describe('Subjects (e2e)', () => {
     user: {
       findUnique: jest.fn(),
     },
+    subjectWish: {
+      upsert: jest.fn(),
+      findMany: jest.fn(),
+    },
   };
 
   function appWithOverrides(authUserId?: string) {
@@ -89,6 +93,80 @@ describe('Subjects (e2e)', () => {
       });
     } finally {
       await authed.close();
+    }
+  });
+
+  it('POST /api/v1/subjects/wishes records demand from a signed-in learner', async () => {
+    const wish = {
+      id: 'w-1',
+      learnerId: 'learner-1',
+      name: 'Further Mathematics',
+      normalizedName: 'further mathematics',
+    };
+    prismaMock.user.findUnique.mockResolvedValue({ role: 'STUDENT' });
+    prismaMock.subjectWish.upsert.mockResolvedValue(wish);
+    const authed = await appWithOverrides('learner-1');
+    try {
+      await request(authed.getHttpServer())
+        .post('/api/v1/subjects/wishes')
+        .send({ name: '  Further   Mathematics ' })
+        .expect(201)
+        .expect(wish);
+      expect(prismaMock.subjectWish.upsert).toHaveBeenCalledWith({
+        where: {
+          learnerId_normalizedName: {
+            learnerId: 'learner-1',
+            normalizedName: 'further mathematics',
+          },
+        },
+        create: {
+          learnerId: 'learner-1',
+          name: 'Further Mathematics',
+          normalizedName: 'further mathematics',
+        },
+        update: {},
+      });
+    } finally {
+      await authed.close();
+    }
+  });
+
+  it('POST /api/v1/subjects/wishes rejects blank names', async () => {
+    prismaMock.subjectWish.upsert.mockClear();
+    prismaMock.user.findUnique.mockResolvedValue({ role: 'STUDENT' });
+    const authed = await appWithOverrides('learner-1');
+    try {
+      await request(authed.getHttpServer())
+        .post('/api/v1/subjects/wishes')
+        .send({ name: '   ' })
+        .expect(400);
+      expect(prismaMock.subjectWish.upsert).not.toHaveBeenCalled();
+    } finally {
+      await authed.close();
+    }
+  });
+
+  it('GET /api/v1/subjects/wishes is admin-only', async () => {
+    prismaMock.user.findUnique.mockResolvedValue({ role: 'STUDENT' });
+    const learner = await appWithOverrides('learner-1');
+    try {
+      await request(learner.getHttpServer())
+        .get('/api/v1/subjects/wishes')
+        .expect(403);
+    } finally {
+      await learner.close();
+    }
+
+    prismaMock.user.findUnique.mockResolvedValue({ role: 'ADMIN' });
+    prismaMock.subjectWish.findMany.mockResolvedValue([]);
+    const admin = await appWithOverrides('admin-1');
+    try {
+      await request(admin.getHttpServer())
+        .get('/api/v1/subjects/wishes')
+        .expect(200)
+        .expect([]);
+    } finally {
+      await admin.close();
     }
   });
 

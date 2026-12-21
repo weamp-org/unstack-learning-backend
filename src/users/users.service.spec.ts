@@ -1,5 +1,7 @@
 import { Test, TestingModule } from '@nestjs/testing';
 
+import { BadRequestException } from '@nestjs/common';
+
 import { UsersService } from './users.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { UserRole } from '../generated/prisma/enums.js';
@@ -127,10 +129,9 @@ describe('UsersService', () => {
       const updated = { id: 'clerk_123', bio: 'I teach calculus.' };
       prisma.user.update.mockResolvedValue(updated);
 
-      const result = await service.updateProfile(
-        'clerk_123',
-        '  I teach calculus.  ',
-      );
+      const result = await service.updateProfile('clerk_123', {
+        bio: '  I teach calculus.  ',
+      });
 
       expect(prisma.user.update).toHaveBeenCalledWith({
         where: { id: 'clerk_123' },
@@ -139,15 +140,38 @@ describe('UsersService', () => {
       expect(result).toEqual(updated);
     });
 
-    it('stores null when the bio is blank', async () => {
+    it('stores a trimmed school and leaves other fields untouched', async () => {
+      prisma.user.update.mockResolvedValue({
+        id: 'clerk_123',
+        school: 'Achimota School',
+      });
+
+      await service.updateProfile('clerk_123', {
+        school: '  Achimota School ',
+      });
+
+      expect(prisma.user.update).toHaveBeenCalledWith({
+        where: { id: 'clerk_123' },
+        data: { school: 'Achimota School' },
+      });
+    });
+
+    it('stores null when a field is blank', async () => {
       prisma.user.update.mockResolvedValue({ id: 'clerk_123', bio: null });
 
-      await service.updateProfile('clerk_123', '   ');
+      await service.updateProfile('clerk_123', { bio: '   ' });
 
       expect(prisma.user.update).toHaveBeenCalledWith({
         where: { id: 'clerk_123' },
         data: { bio: null },
       });
+    });
+
+    it('rejects an empty update', async () => {
+      await expect(service.updateProfile('clerk_123', {})).rejects.toThrow(
+        BadRequestException,
+      );
+      expect(prisma.user.update).not.toHaveBeenCalled();
     });
   });
 

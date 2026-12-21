@@ -195,6 +195,23 @@ describe('HelpRequestsService', () => {
       expect(mockTx.mediaUpload.update).not.toHaveBeenCalled();
     });
 
+    it('stores a trimmed level when provided', async () => {
+      arrangeRequestCreated();
+
+      await service.create('learner-1', { ...dto, level: '  SHS 2  ' });
+
+      expect(mockTx.helpRequest.create).toHaveBeenCalledWith({
+        data: {
+          learnerId: 'learner-1',
+          subjectId: 's-1',
+          topic: dto.topic,
+          level: 'SHS 2',
+          details: dto.details,
+          links: { create: [] },
+        },
+      });
+    });
+
     it('accepts a link as the only context', async () => {
       arrangeRequestCreated();
 
@@ -388,6 +405,36 @@ describe('HelpRequestsService', () => {
       expect(prisma.teacherSubject.findFirst).toHaveBeenCalledWith({
         where: { teacherId: 'teacher-1', subjectId: 's-1' },
       });
+    });
+
+    it('hides the learner school from other subject teachers', async () => {
+      const withSchool = {
+        ...row,
+        learner: { id: 'learner-1', name: 'Kofi', school: 'Achimota School' },
+      };
+      prisma.helpRequest.findUnique.mockResolvedValue(withSchool);
+      prisma.user.findUnique.mockResolvedValue({ role: 'TEACHER' });
+      prisma.teacherSubject.findFirst.mockResolvedValue({
+        teacherId: 'teacher-2',
+      });
+
+      await expect(service.findOneFor('teacher-2', 'r-1')).resolves.toEqual({
+        ...withSchool,
+        learner: { ...withSchool.learner, school: null },
+      });
+    });
+
+    it('keeps the learner school for the assigned teacher', async () => {
+      const assigned = {
+        ...row,
+        teacherId: 'teacher-1',
+        learner: { id: 'learner-1', name: 'Kofi', school: 'Achimota School' },
+      };
+      prisma.helpRequest.findUnique.mockResolvedValue(assigned);
+
+      await expect(service.findOneFor('teacher-1', 'r-1')).resolves.toEqual(
+        assigned,
+      );
     });
 
     it('404s for unrelated teachers to avoid existence leaks', async () => {
@@ -672,7 +719,7 @@ describe('HelpRequestsService', () => {
           subject: true,
           links: true,
           media: mediaSelect,
-          learner: { select: { id: true, name: true } },
+          learner: { select: { id: true, name: true, school: true } },
           teacher: { select: { id: true, name: true, bio: true } },
           session: true,
           feedback: true,
@@ -830,6 +877,22 @@ describe('HelpRequestsService', () => {
       expect(prisma.helpRequest.update).toHaveBeenCalledWith({
         where: { id: 'r-1' },
         data: { topic: 'New topic', details: 'More context' },
+      });
+    });
+
+    it('clears the level when updated to blank', async () => {
+      prisma.helpRequest.findUnique.mockResolvedValue(openRow);
+      const updated = { ...openRow, level: null };
+      prisma.helpRequest.update.mockResolvedValue(updated);
+      prisma.helpRequest.findUnique.mockResolvedValueOnce(openRow);
+      prisma.helpRequest.findUnique.mockResolvedValue(updated);
+
+      await expect(
+        service.updateRequest('learner-1', 'r-1', { level: '   ' }),
+      ).resolves.toEqual(updated);
+      expect(prisma.helpRequest.update).toHaveBeenCalledWith({
+        where: { id: 'r-1' },
+        data: { level: null },
       });
     });
 

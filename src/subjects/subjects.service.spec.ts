@@ -14,6 +14,10 @@ const mockPrismaService = {
   user: {
     findUnique: jest.fn(),
   },
+  subjectWish: {
+    upsert: jest.fn(),
+    findMany: jest.fn(),
+  },
 };
 
 describe('SubjectsService', () => {
@@ -157,6 +161,82 @@ describe('SubjectsService', () => {
       expect(prisma.subject.update).toHaveBeenCalledWith({
         where: { id: '1' },
         data: { name: 'Maths', isActive: false },
+      });
+    });
+  });
+
+  describe('createWish', () => {
+    it('trims, collapses whitespace, and upserts by normalized name', async () => {
+      const wish = {
+        id: 'w-1',
+        learnerId: 'learner-1',
+        name: 'Further Mathematics',
+        normalizedName: 'further mathematics',
+      };
+      prisma.subjectWish.upsert.mockResolvedValue(wish);
+
+      await expect(
+        service.createWish('learner-1', '  Further   Mathematics '),
+      ).resolves.toEqual(wish);
+      expect(prisma.subjectWish.upsert).toHaveBeenCalledWith({
+        where: {
+          learnerId_normalizedName: {
+            learnerId: 'learner-1',
+            normalizedName: 'further mathematics',
+          },
+        },
+        create: {
+          learnerId: 'learner-1',
+          name: 'Further Mathematics',
+          normalizedName: 'further mathematics',
+        },
+        update: {},
+      });
+    });
+
+    it('rejects blank names', async () => {
+      await expect(service.createWish('learner-1', '   ')).rejects.toThrow(
+        'Enter a subject name.',
+      );
+      expect(prisma.subjectWish.upsert).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('listWishes', () => {
+    it('groups case and whitespace variants and sorts by count', async () => {
+      prisma.subjectWish.findMany.mockResolvedValue([
+        {
+          name: 'further  maths',
+          normalizedName: 'further maths',
+          createdAt: new Date('2026-03-04'),
+        },
+        {
+          name: 'Economics',
+          normalizedName: 'economics',
+          createdAt: new Date('2026-03-02'),
+        },
+        {
+          name: 'Further Maths',
+          normalizedName: 'further maths',
+          createdAt: new Date('2026-03-01'),
+        },
+      ]);
+
+      await expect(service.listWishes()).resolves.toEqual([
+        {
+          name: 'further  maths',
+          count: 2,
+          latestAt: new Date('2026-03-04'),
+        },
+        {
+          name: 'Economics',
+          count: 1,
+          latestAt: new Date('2026-03-02'),
+        },
+      ]);
+      expect(prisma.subjectWish.findMany).toHaveBeenCalledWith({
+        select: { name: true, normalizedName: true, createdAt: true },
+        orderBy: { createdAt: 'desc' },
       });
     });
   });

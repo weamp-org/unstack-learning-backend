@@ -1,8 +1,18 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 
 import { UserRole } from '../generated/prisma/enums.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { ListUsersDto } from './dtos/list-users.dto.js';
+import { UpdateProfileDto } from './dtos/update-profile.dto.js';
+
+function blankToNull(value: string): string | null {
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : null;
+}
 
 @Injectable()
 export class UsersService {
@@ -16,12 +26,17 @@ export class UsersService {
     });
   }
 
-  async updateProfile(clerkId: string, bio: string) {
-    const trimmed = bio.trim();
-    // Empty intro is stored as null so "no bio" has one representation.
+  async updateProfile(clerkId: string, dto: UpdateProfileDto) {
+    const data: { bio?: string | null; school?: string | null } = {};
+    // Empty strings clear a field so "not set" has one representation (null).
+    if (dto.bio !== undefined) data.bio = blankToNull(dto.bio);
+    if (dto.school !== undefined) data.school = blankToNull(dto.school);
+    if (Object.keys(data).length === 0) {
+      throw new BadRequestException('Nothing to update');
+    }
     return this.prisma.user.update({
       where: { id: clerkId },
-      data: { bio: trimmed.length > 0 ? trimmed : null },
+      data,
     });
   }
 

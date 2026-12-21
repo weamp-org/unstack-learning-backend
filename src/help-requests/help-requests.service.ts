@@ -72,7 +72,9 @@ const DETAIL_INCLUDE = {
   subject: true,
   links: true,
   media: MEDIA_SELECT,
-  learner: { select: { id: true, name: true } },
+  // school is stripped for everyone except the learner, the assigned teacher,
+  // and admins — see findOneFor.
+  learner: { select: { id: true, name: true, school: true } },
   teacher: { select: { id: true, name: true, bio: true } },
   session: true,
   feedback: true,
@@ -127,6 +129,7 @@ export class HelpRequestsService {
     }
 
     const details = dto.details?.trim() ? dto.details.trim() : undefined;
+    const level = dto.level?.trim() ? dto.level.trim() : undefined;
     const links = dto.links ?? [];
     const mediaIds = dto.mediaIds ?? [];
 
@@ -163,6 +166,7 @@ export class HelpRequestsService {
             learnerId: clerkId,
             subjectId: dto.subjectId,
             topic: dto.topic,
+            level,
             details,
             links: { create: links },
           },
@@ -233,7 +237,14 @@ export class HelpRequestsService {
     // 404 rather than 403: learners must not be able to probe whether
     // another learner's request exists.
     if (!teaches) throw new NotFoundException(`Request ${id} not found`);
-    return this.withSignedMedia(request);
+    // Other subject teachers reviewing an open request get no learner school:
+    // that context is for the teacher who actually takes the request.
+    return this.withSignedMedia({
+      ...request,
+      learner: request.learner
+        ? { ...request.learner, school: null }
+        : request.learner,
+    });
   }
 
   async findQueue(clerkId: string) {
@@ -422,10 +433,17 @@ export class HelpRequestsService {
     }
     if (
       dto.topic === undefined &&
+      dto.level === undefined &&
       dto.details === undefined &&
       dto.links === undefined
     ) {
       throw new BadRequestException('Nothing to update');
+    }
+
+    // A blank level clears it; unlike details it is optional context.
+    let level: string | null | undefined;
+    if (dto.level !== undefined) {
+      level = dto.level.trim() || null;
     }
 
     let details: string | undefined;
@@ -455,6 +473,7 @@ export class HelpRequestsService {
           where: { id },
           data: {
             ...(dto.topic !== undefined ? { topic: dto.topic } : {}),
+            ...(level !== undefined ? { level } : {}),
             ...(details !== undefined ? { details } : {}),
           },
         });
@@ -464,6 +483,7 @@ export class HelpRequestsService {
         where: { id },
         data: {
           ...(dto.topic !== undefined ? { topic: dto.topic } : {}),
+          ...(level !== undefined ? { level } : {}),
           ...(details !== undefined ? { details } : {}),
         },
       });

@@ -88,14 +88,21 @@ describe('Users (e2e)', () => {
       });
     });
 
-    it('forbids students from writing an intro', async () => {
+    it('lets a student set their school', async () => {
       prismaMock.user.findUnique.mockResolvedValue(me);
+      const saved = { ...me, school: 'Achimota School' };
+      prismaMock.user.update.mockResolvedValue(saved);
       app = await appFor('user-1');
 
       await request(app.getHttpServer())
         .patch('/api/v1/users/me/profile')
-        .send({ bio: 'Not a teacher' })
-        .expect(403);
+        .send({ school: '  Achimota School  ' })
+        .expect(200)
+        .expect(saved);
+      expect(prismaMock.user.update).toHaveBeenCalledWith({
+        where: { id: 'user-1' },
+        data: { school: 'Achimota School' },
+      });
     });
 
     it('rejects an intro over the length limit', async () => {
@@ -105,6 +112,16 @@ describe('Users (e2e)', () => {
       await request(app.getHttpServer())
         .patch('/api/v1/users/me/profile')
         .send({ bio: 'x'.repeat(301) })
+        .expect(400);
+    });
+
+    it('rejects a school over the length limit', async () => {
+      prismaMock.user.findUnique.mockResolvedValue(me);
+      app = await appFor('user-1');
+
+      await request(app.getHttpServer())
+        .patch('/api/v1/users/me/profile')
+        .send({ school: 'x'.repeat(101) })
         .expect(400);
     });
   });

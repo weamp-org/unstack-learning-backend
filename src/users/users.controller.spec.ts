@@ -65,16 +65,13 @@ describe('UsersController', () => {
   });
 
   describe('updateProfile', () => {
-    it('delegates to service.updateProfile with the caller id and bio', async () => {
+    it('delegates to service.updateProfile with the caller id and dto', async () => {
       const dto: UpdateProfileDto = { bio: 'I teach calculus.' };
       service.updateProfile.mockResolvedValue('result');
 
       const result = await controller.updateProfile(dto, 'clerk_123');
 
-      expect(service.updateProfile).toHaveBeenCalledWith(
-        'clerk_123',
-        'I teach calculus.',
-      );
+      expect(service.updateProfile).toHaveBeenCalledWith('clerk_123', dto);
       expect(result).toBe('result');
     });
 

@@ -1,3 +1,4 @@
+import { UnauthorizedException } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import type { Request } from 'express';
 
@@ -12,6 +13,8 @@ const mockSubjectsService = {
   findOne: jest.fn(),
   update: jest.fn(),
   remove: jest.fn(),
+  createWish: jest.fn(),
+  listWishes: jest.fn(),
 };
 
 describe('SubjectsController', () => {
@@ -38,6 +41,35 @@ describe('SubjectsController', () => {
 
   it('should be defined', () => {
     expect(controller).toBeDefined();
+  });
+
+  it('createWish delegates with the caller id and name', async () => {
+    const wish = { id: 'w-1', name: 'Further Mathematics' };
+    service.createWish.mockResolvedValue(wish);
+
+    await expect(
+      controller.createWish({ name: 'Further Mathematics' }, 'learner-1'),
+    ).resolves.toEqual(wish);
+    expect(service.createWish).toHaveBeenCalledWith(
+      'learner-1',
+      'Further Mathematics',
+    );
+  });
+
+  it('createWish rejects a missing caller id', () => {
+    expect(() =>
+      controller.createWish({ name: 'Further Mathematics' }, null),
+    ).toThrow(UnauthorizedException);
+    expect(service.createWish).not.toHaveBeenCalled();
+  });
+
+  it('listWishes delegates to the service', async () => {
+    const wishes = [
+      { name: 'Further Mathematics', count: 2, latestAt: new Date() },
+    ];
+    service.listWishes.mockResolvedValue(wishes);
+
+    await expect(controller.listWishes()).resolves.toEqual(wishes);
   });
 
   it('create delegates to the service', async () => {

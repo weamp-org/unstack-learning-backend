@@ -8,6 +8,7 @@ import {
   Post,
   Query,
   Req,
+  UnauthorizedException,
   UseGuards,
 } from '@nestjs/common';
 import { ApiQuery } from '@nestjs/swagger';
@@ -18,7 +19,9 @@ import { UserRole } from '../generated/prisma/enums.js';
 import { Public } from '../public/public.decorator.js';
 import { Roles } from '../roles/roles.decorator.js';
 import { RolesGuard } from '../roles/roles.guard.js';
+import { UserClerkId } from '../user-clerk-id/user-clerk-id.decorator.js';
 import { CreateSubjectDto } from './dtos/create-subject.dto.js';
+import { CreateSubjectWishDto } from './dtos/create-subject-wish.dto.js';
 import { UpdateSubjectDto } from './dtos/update-subject.dto.js';
 import { SubjectsService } from './subjects.service.js';
 
@@ -61,6 +64,23 @@ export class SubjectsController {
       includeInactive: includeInactive === 'true',
       clerkId,
     });
+  }
+
+  // Declared before the public ':id' route: otherwise GET /subjects/wishes
+  // would be read as findOne('wishes').
+  @Post('wishes')
+  createWish(
+    @Body() dto: CreateSubjectWishDto,
+    @UserClerkId() clerkId: string | null,
+  ) {
+    if (clerkId === null) throw new UnauthorizedException();
+    return this.subjectsService.createWish(clerkId, dto.name);
+  }
+
+  @Roles(UserRole.ADMIN)
+  @Get('wishes')
+  listWishes() {
+    return this.subjectsService.listWishes();
   }
 
   @Public()

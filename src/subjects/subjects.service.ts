@@ -60,12 +60,65 @@ export class SubjectsService {
     return this.prisma.subject.update({ where: { id }, data: dto });
   }
 
+  /// Records demand for a subject the catalog doesn't have. Deliberately
+  /// never creates a Subject: an unsupported subject must not receive
+  /// requests or teacher routing. Submitting the same subject twice (however
+  /// it's cased or spaced) returns the existing row, so one learner can't
+  /// inflate the count.
+  async createWish(clerkId: string, rawName: string) {
+    const name = collapseWhitespace(rawName);
+    if (!name) throw new BadRequestException('Enter a subject name.');
+    const normalizedName = name.toLowerCase();
+    return this.prisma.subjectWish.upsert({
+      where: {
+        learnerId_normalizedName: { learnerId: clerkId, normalizedName },
+      },
+      create: { learnerId: clerkId, name, normalizedName },
+      update: {},
+    });
+  }
+
+  /// Admin demand list: one row per distinct subject, most requested first.
+  /// Counts only — never who asked.
+  async listWishes(): Promise<
+    { name: string; count: number; latestAt: Date }[]
+  > {
+    const rows = await this.prisma.subjectWish.findMany({
+      select: { name: true, normalizedName: true, createdAt: true },
+      orderBy: { createdAt: 'desc' },
+    });
+    // Newest first, so the first spelling encountered represents the group.
+    const groups = new Map<
+      string,
+      { name: string; count: number; latestAt: Date }
+    >();
+    for (const row of rows) {
+      const group = groups.get(row.normalizedName);
+      if (group) {
+        group.count += 1;
+      } else {
+        groups.set(row.normalizedName, {
+          name: row.name,
+          count: 1,
+          latestAt: row.createdAt,
+        });
+      }
+    }
+    return [...groups.values()].sort(
+      (a, b) => b.count - a.count || a.name.localeCompare(b.name),
+    );
+  }
+
   async remove(id: string) {
     // Deletion is refused (P2003 → 400) once teachers or help requests
     // reference the subject — deactivate via PATCH instead.
     await this.findOne(id);
     return this.prisma.subject.delete({ where: { id } });
   }
+}
+
+function collapseWhitespace(value: string): string {
+  return value.trim().replace(/\s+/g, ' ');
 }
 
 function slugify(name: string): string {

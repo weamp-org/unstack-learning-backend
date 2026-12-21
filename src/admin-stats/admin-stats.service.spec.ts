@@ -31,6 +31,7 @@ const mockPrismaService = {
   },
   user: {
     findMany: jest.fn(),
+    count: jest.fn(),
   },
 };
 
@@ -85,6 +86,7 @@ describe('AdminStatsService', () => {
     prisma.helpFeedback.findMany.mockResolvedValue([]);
     prisma.subject.findMany.mockResolvedValue([]);
     prisma.user.findMany.mockResolvedValue([]);
+    prisma.user.count.mockResolvedValue(0);
 
     const now = new Date('2026-10-18T12:00:00.000Z');
     await expect(service.getStats(now)).resolves.toEqual({
@@ -118,6 +120,11 @@ describe('AdminStatsService', () => {
           { rating: 5, count: 0 },
         ],
         recentComments: [],
+      },
+      schools: {
+        topSchools: [],
+        learnersWithSchool: 0,
+        learnersWithoutSchool: 0,
       },
     });
   });
@@ -172,7 +179,16 @@ describe('AdminStatsService', () => {
       },
     ]);
     prisma.subject.findMany.mockResolvedValue([{ id: 's-1', name: 'Maths' }]);
-    prisma.user.findMany.mockResolvedValue([{ id: 't-1', name: 'Ama' }]);
+    // First user.findMany is the school breakdown, second is teacher names.
+    prisma.user.findMany
+      .mockResolvedValueOnce([
+        { school: 'Achimota School' },
+        { school: 'achimota  school' },
+        { school: 'Presec' },
+        { school: null },
+      ])
+      .mockResolvedValueOnce([{ id: 't-1', name: 'Ama' }]);
+    prisma.user.count.mockResolvedValue(4);
 
     const stats = await service.getStats(now);
 
@@ -220,5 +236,13 @@ describe('AdminStatsService', () => {
         createdAt: new Date('2026-10-18T11:00:00.000Z'),
       },
     ]);
+    expect(stats.schools).toEqual({
+      topSchools: [
+        { name: 'Achimota School', count: 2 },
+        { name: 'Presec', count: 1 },
+      ],
+      learnersWithSchool: 3,
+      learnersWithoutSchool: 4,
+    });
   });
 });

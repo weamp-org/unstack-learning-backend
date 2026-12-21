@@ -8,7 +8,7 @@ describe('AdminStats (e2e)', () => {
   const student = { id: 'user-1', role: 'STUDENT' };
 
   const prismaMock = {
-    user: { findUnique: jest.fn(), findMany: jest.fn() },
+    user: { findUnique: jest.fn(), findMany: jest.fn(), count: jest.fn() },
     helpRequest: { count: jest.fn(), findFirst: jest.fn(), groupBy: jest.fn() },
     helpSession: { count: jest.fn() },
     helpRequestDecision: { findMany: jest.fn(), groupBy: jest.fn() },
@@ -45,6 +45,7 @@ describe('AdminStats (e2e)', () => {
     prismaMock.helpFeedback.findMany.mockResolvedValue([]);
     prismaMock.subject.findMany.mockResolvedValue([]);
     prismaMock.user.findMany.mockResolvedValue([]);
+    prismaMock.user.count.mockResolvedValue(0);
   });
 
   it('returns stats for admins', async () => {
@@ -59,6 +60,11 @@ describe('AdminStats (e2e)', () => {
         bySubject: [],
         byTeacher: [],
         feedback: { total: 0, coverage: null, averageRating: null },
+        schools: {
+          topSchools: [],
+          learnersWithSchool: 0,
+          learnersWithoutSchool: 0,
+        },
       });
       expect(res.body).toHaveProperty('responsiveness');
     } finally {

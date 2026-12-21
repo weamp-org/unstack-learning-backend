@@ -80,12 +80,26 @@ export interface StatsFeedback {
   recentComments: StatsFeedbackComment[];
 }
 
+export interface StatsSchool {
+  name: string;
+  count: number;
+}
+
+/// Which schools we serve, from the optional free-text school on learner
+/// profiles. Variants ("Achimota" vs "Achimota School") are not merged.
+export interface StatsSchools {
+  topSchools: StatsSchool[];
+  learnersWithSchool: number;
+  learnersWithoutSchool: number;
+}
+
 export interface AdminStats {
   overview: StatsOverview;
   responsiveness: StatsResponsiveness;
   bySubject: StatsBySubject[];
   byTeacher: StatsByTeacher[];
   feedback: StatsFeedback;
+  schools: StatsSchools;
 }
 
 @Injectable()
@@ -116,6 +130,8 @@ export class AdminStatsService {
       feedbackAverage,
       feedbackGroups,
       feedbackComments,
+      schoolRows,
+      learnersWithoutSchool,
     ] = await Promise.all([
       this.prisma.helpRequest.count(),
       this.prisma.helpRequest.count({ where: { status: 'OPEN' } }),
@@ -181,6 +197,13 @@ export class AdminStatsService {
             },
           },
         },
+      }),
+      this.prisma.user.findMany({
+        where: { role: 'STUDENT', school: { not: null } },
+        select: { school: true },
+      }),
+      this.prisma.user.count({
+        where: { role: 'STUDENT', school: null },
       }),
     ]);
 
@@ -252,6 +275,27 @@ export class AdminStatsService {
       }))
       .sort((a, b) => b.accepts - a.accepts || b.declines - a.declines);
 
+    const schoolGroups = new Map<string, { name: string; count: number }>();
+    for (const row of schoolRows) {
+      const name = row.school?.trim().replace(/\s+/g, ' ');
+      if (!name) continue;
+      const key = name.toLowerCase();
+      const group = schoolGroups.get(key);
+      if (group) {
+        group.count += 1;
+      } else {
+        schoolGroups.set(key, { name, count: 1 });
+      }
+    }
+    const allSchools = [...schoolGroups.values()];
+    const topSchools = [...allSchools]
+      .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name))
+      .slice(0, 10);
+    const learnersWithSchool = allSchools.reduce(
+      (sum, group) => sum + group.count,
+      0,
+    );
+
     return {
       overview: {
         total,
@@ -299,6 +343,11 @@ export class AdminStatsService {
             comment: f.comment ?? '',
             createdAt: f.createdAt,
           })),
+      },
+      schools: {
+        topSchools,
+        learnersWithSchool,
+        learnersWithoutSchool,
       },
     };
   }

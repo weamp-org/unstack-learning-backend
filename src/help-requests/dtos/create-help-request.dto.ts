@@ -42,6 +42,16 @@ export class CreateHelpRequestDto {
   @MaxLength(120)
   topic: string;
 
+  /** Optional class or level you're asking from — helps the teacher pitch the
+   * explanation right. Stored on the request so it never goes stale.
+   * @example 'SHS 2'
+   */
+  @ApiProperty({ example: 'SHS 2', required: false, maxLength: 60 })
+  @IsString()
+  @MaxLength(60)
+  @IsOptional()
+  level?: string;
+
   /** Free-form context (Markdown supported). Optional: context can also come
    * from links, images, or a voice note — at least one is required, and audio
    * always needs a written summary.
