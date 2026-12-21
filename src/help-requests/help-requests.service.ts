@@ -41,7 +41,7 @@ const REQUEST_INCLUDE = {
   subject: true,
   links: true,
   media: MEDIA_SELECT,
-  teacher: { select: { id: true, name: true, bio: true } },
+  teacher: { select: { id: true, name: true, bio: true, imageUrl: true } },
   session: true,
   feedback: true,
 } as const;
@@ -75,7 +75,7 @@ const DETAIL_INCLUDE = {
   // school is stripped for everyone except the learner, the assigned teacher,
   // and admins — see findOneFor.
   learner: { select: { id: true, name: true, school: true } },
-  teacher: { select: { id: true, name: true, bio: true } },
+  teacher: { select: { id: true, name: true, bio: true, imageUrl: true } },
   session: true,
   feedback: true,
 } as const;

@@ -31,6 +31,11 @@ model User {
   /// aggregate on the admin schools card.
   school String?
 
+  /// Profile image URL synced from Clerk (user.created / user.updated) and
+  /// backfilled once by prisma/backfill-user-images.ts. Null until synced;
+  /// the UI falls back to initials.
+  imageUrl String?
+
   teachingSubjects TeacherSubject[]
   availability     TeacherAvailability[]
   availabilityOverrides TeacherAvailabilityOverride[]

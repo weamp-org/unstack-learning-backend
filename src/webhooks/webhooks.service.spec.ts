@@ -47,6 +47,7 @@ describe('WebhooksService', () => {
   const mockClerkUser = {
     fullName: 'John Doe',
     emailAddresses: [{ emailAddress: 'john@example.com' }],
+    imageUrl: 'https://img.clerk.com/john-doe',
   };
 
   const mockReq = () => ({}) as Request;
@@ -103,11 +104,16 @@ describe('WebhooksService', () => {
 
         expect(mockUserUpsert).toHaveBeenCalledWith({
           where: { id: 'clerk_123' },
-          update: { name: 'John Doe', email: 'john@example.com' },
+          update: {
+            name: 'John Doe',
+            email: 'john@example.com',
+            imageUrl: 'https://img.clerk.com/john-doe',
+          },
           create: {
             id: 'clerk_123',
             name: 'John Doe',
             email: 'john@example.com',
+            imageUrl: 'https://img.clerk.com/john-doe',
           },
         });
         expect(sendStatus).toHaveBeenCalledWith(204);
@@ -133,6 +139,7 @@ describe('WebhooksService', () => {
           data: {
             name: 'John Doe',
             email: 'john@example.com',
+            imageUrl: 'https://img.clerk.com/john-doe',
           },
         });
         expect(sendStatus).toHaveBeenCalledWith(204);

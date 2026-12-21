@@ -360,7 +360,9 @@ describe('HelpRequestsService', () => {
           subject: true,
           links: true,
           media: mediaSelect,
-          teacher: { select: { id: true, name: true, bio: true } },
+          teacher: {
+            select: { id: true, name: true, bio: true, imageUrl: true },
+          },
           session: true,
           feedback: true,
         },
@@ -752,7 +754,9 @@ describe('HelpRequestsService', () => {
           links: true,
           media: mediaSelect,
           learner: { select: { id: true, name: true, school: true } },
-          teacher: { select: { id: true, name: true, bio: true } },
+          teacher: {
+            select: { id: true, name: true, bio: true, imageUrl: true },
+          },
           session: true,
           feedback: true,
         },
