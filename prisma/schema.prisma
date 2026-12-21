@@ -21,6 +21,11 @@ model User {
 
   role UserRole @default(STUDENT)
 
+  /// Short self-written intro shown to the learner once this teacher accepts
+  /// their request ("who you'll be meeting"). Null until the teacher writes
+  /// one; students never display it.
+  bio String?
+
   teachingSubjects TeacherSubject[]
   availability     TeacherAvailability[]
   availabilityOverrides TeacherAvailabilityOverride[]

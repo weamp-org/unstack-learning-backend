@@ -40,7 +40,7 @@ const REQUEST_INCLUDE = {
   subject: true,
   links: true,
   media: MEDIA_SELECT,
-  teacher: { select: { id: true, name: true } },
+  teacher: { select: { id: true, name: true, bio: true } },
   session: true,
   feedback: true,
 } as const;
@@ -72,7 +72,7 @@ const DETAIL_INCLUDE = {
   links: true,
   media: MEDIA_SELECT,
   learner: { select: { id: true, name: true } },
-  teacher: { select: { id: true, name: true } },
+  teacher: { select: { id: true, name: true, bio: true } },
   session: true,
   feedback: true,
 } as const;

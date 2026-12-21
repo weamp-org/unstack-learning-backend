@@ -20,10 +20,19 @@ describe('Users (e2e)', () => {
     role: 'ADMIN',
   };
 
+  const teacher = {
+    id: 'teacher-1',
+    name: 'Teacher User',
+    email: 'teacher@example.com',
+    role: 'TEACHER',
+    bio: null,
+  };
+
   const prismaMock = {
     user: {
       findUnique: jest.fn(),
       findMany: jest.fn(),
+      update: jest.fn(),
     },
   };
 
@@ -52,6 +61,51 @@ describe('Users (e2e)', () => {
         .get('/api/v1/users/me')
         .expect(200)
         .expect(me);
+    });
+  });
+
+  describe('PATCH /api/v1/users/me/profile', () => {
+    let app: INestApplication<App>;
+
+    afterEach(async () => {
+      await app.close();
+    });
+
+    it('stores the trimmed intro for a teacher', async () => {
+      prismaMock.user.findUnique.mockResolvedValue(teacher);
+      const saved = { ...teacher, bio: 'I teach calculus.' };
+      prismaMock.user.update.mockResolvedValue(saved);
+      app = await appFor('teacher-1');
+
+      await request(app.getHttpServer())
+        .patch('/api/v1/users/me/profile')
+        .send({ bio: '  I teach calculus.  ' })
+        .expect(200)
+        .expect(saved);
+      expect(prismaMock.user.update).toHaveBeenCalledWith({
+        where: { id: 'teacher-1' },
+        data: { bio: 'I teach calculus.' },
+      });
+    });
+
+    it('forbids students from writing an intro', async () => {
+      prismaMock.user.findUnique.mockResolvedValue(me);
+      app = await appFor('user-1');
+
+      await request(app.getHttpServer())
+        .patch('/api/v1/users/me/profile')
+        .send({ bio: 'Not a teacher' })
+        .expect(403);
+    });
+
+    it('rejects an intro over the length limit', async () => {
+      prismaMock.user.findUnique.mockResolvedValue(teacher);
+      app = await appFor('teacher-1');
+
+      await request(app.getHttpServer())
+        .patch('/api/v1/users/me/profile')
+        .send({ bio: 'x'.repeat(301) })
+        .expect(400);
     });
   });
 
