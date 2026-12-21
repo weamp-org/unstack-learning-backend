@@ -775,6 +775,73 @@ describe('NotificationsService', () => {
     });
   });
 
+  describe('notifyMessageCreated', () => {
+    beforeEach(() => {
+      prisma.user.findUnique.mockResolvedValue({ name: 'Ama' });
+      prisma.notification.upsert.mockResolvedValue({ id: 'n-1' });
+    });
+
+    it('bumps the inbox row and re-alerts the recipient', async () => {
+      await service.notifyMessageCreated(
+        'r-1',
+        'teacher-1',
+        'learner-1',
+        'Here is my working',
+      );
+      expect(prisma.notification.upsert).toHaveBeenCalledWith({
+        where: {
+          recipientId_requestId_type: {
+            recipientId: 'teacher-1',
+            requestId: 'r-1',
+            type: 'MESSAGE_CREATED',
+          },
+        },
+        update: {
+          actorId: 'learner-1',
+          readAt: null,
+          archivedAt: null,
+          createdAt: expect.any(Date) as Date,
+        },
+        create: {
+          recipientId: 'teacher-1',
+          type: 'MESSAGE_CREATED',
+          requestId: 'r-1',
+          actorId: 'learner-1',
+        },
+      });
+      expect(mockPushService.sendToUser).toHaveBeenCalledWith('teacher-1', {
+        title: 'New message from Ama',
+        body: 'Here is my working',
+        url: '/requests/r-1',
+        tag: 'request-r-1-message',
+        vibrate: [100],
+        renotify: true,
+      });
+    });
+
+    it('collapses whitespace and truncates long bodies', async () => {
+      await service.notifyMessageCreated(
+        'r-1',
+        'teacher-1',
+        'learner-1',
+        `${'a'.repeat(100)}\n\n${'b'.repeat(100)}`,
+      );
+      const [, payload] = mockPushService.sendToUser.mock.calls[0] as [
+        string,
+        { body: string },
+      ];
+      expect(payload.body).toHaveLength(140);
+      expect(payload.body.endsWith('…')).toBe(true);
+      expect(payload.body).not.toContain('\n');
+    });
+
+    it('skips self-notifies', async () => {
+      await service.notifyMessageCreated('r-1', 'teacher-1', 'teacher-1', 'Hi');
+      expect(prisma.notification.upsert).not.toHaveBeenCalled();
+      expect(mockPushService.sendToUser).not.toHaveBeenCalled();
+    });
+  });
+
   describe('escalateStaleRequests', () => {
     it('returns zero when nothing is stale', async () => {
       prisma.helpRequest.findMany.mockResolvedValue([]);

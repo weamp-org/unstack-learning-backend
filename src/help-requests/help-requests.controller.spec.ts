@@ -18,6 +18,8 @@ const mockHelpRequestsService = {
   updateRequest: jest.fn(),
   upsertFeedback: jest.fn(),
   getFeedback: jest.fn(),
+  listMessages: jest.fn(),
+  createMessage: jest.fn(),
   updateSession: jest.fn(),
 };
 
@@ -235,5 +237,45 @@ describe('HelpRequestsController', () => {
       saved,
     );
     expect(service.getFeedback).toHaveBeenCalledWith('teacher-1', false, 'r-1');
+  });
+
+  it('listMessages resolves admin and delegates', async () => {
+    const rows = [{ id: 'm-1' }];
+    service.isAdmin.mockResolvedValue(false);
+    service.listMessages.mockResolvedValue(rows);
+
+    await expect(controller.listMessages('teacher-1', 'r-1')).resolves.toEqual(
+      rows,
+    );
+    expect(service.listMessages).toHaveBeenCalledWith(
+      'teacher-1',
+      false,
+      'r-1',
+    );
+  });
+
+  it('listMessages throws without a caller id', async () => {
+    await expect(controller.listMessages(null, 'r-1')).rejects.toThrow(
+      UnauthorizedException,
+    );
+    expect(service.listMessages).not.toHaveBeenCalled();
+  });
+
+  it('createMessage delegates with the caller id and DTO', async () => {
+    const dto = { body: 'Share your working?' };
+    const saved = { id: 'm-1', ...dto };
+    service.createMessage.mockResolvedValue(saved);
+
+    await expect(
+      controller.createMessage('teacher-1', 'r-1', dto),
+    ).resolves.toEqual(saved);
+    expect(service.createMessage).toHaveBeenCalledWith('teacher-1', 'r-1', dto);
+  });
+
+  it('createMessage throws without a caller id', () => {
+    expect(() => controller.createMessage(null, 'r-1', { body: 'Hi' })).toThrow(
+      UnauthorizedException,
+    );
+    expect(service.createMessage).not.toHaveBeenCalled();
   });
 });

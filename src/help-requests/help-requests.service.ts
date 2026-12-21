@@ -17,6 +17,7 @@ import { NotificationsService } from '../notifications/notifications.service.js'
 import { PrismaService } from '../prisma/prisma.service.js';
 import { AcceptHelpRequestDto } from './dtos/accept-help-request.dto.js';
 import { CreateHelpRequestDto } from './dtos/create-help-request.dto.js';
+import { CreateMessageDto } from './dtos/create-message.dto.js';
 import { UpdateHelpRequestDto } from './dtos/update-help-request.dto.js';
 import { UpdateHelpSessionDto } from './dtos/update-help-session.dto.js';
 import { UpsertFeedbackDto } from './dtos/upsert-feedback.dto.js';
@@ -75,6 +76,10 @@ const DETAIL_INCLUDE = {
   teacher: { select: { id: true, name: true, bio: true } },
   session: true,
   feedback: true,
+} as const;
+
+const MESSAGE_INCLUDE = {
+  author: { select: { id: true, name: true } },
 } as const;
 
 @Injectable()
@@ -566,5 +571,77 @@ export class HelpRequestsService {
       // The learner sees the latest session on refresh; ignore here.
     }
     return updated ? this.withSignedMedia(updated) : updated;
+  }
+
+  /// Threads are private to the learner, the assigned teacher, and admins.
+  /// Deliberately stricter than findOneFor: any subject teacher can view an
+  /// open request, but must not read a conversation they are not part of.
+  private async requireThreadViewer(
+    clerkId: string,
+    isAdmin: boolean,
+    id: string,
+  ) {
+    const request = await this.prisma.helpRequest.findUnique({
+      where: { id },
+      select: { learnerId: true, teacherId: true },
+    });
+    if (!request) throw new NotFoundException(`Request ${id} not found`);
+    const isParticipant =
+      request.learnerId === clerkId || request.teacherId === clerkId;
+    if (!isParticipant && !isAdmin) {
+      throw new NotFoundException(`Request ${id} not found`);
+    }
+    return request;
+  }
+
+  async listMessages(clerkId: string, isAdmin: boolean, id: string) {
+    await this.requireThreadViewer(clerkId, isAdmin, id);
+    return this.prisma.helpRequestMessage.findMany({
+      where: { requestId: id },
+      include: MESSAGE_INCLUDE,
+      orderBy: { createdAt: 'asc' },
+    });
+  }
+
+  async createMessage(clerkId: string, id: string, dto: CreateMessageDto) {
+    const request = await this.prisma.helpRequest.findUnique({
+      where: { id },
+      select: { learnerId: true, teacherId: true },
+    });
+    if (!request) throw new NotFoundException(`Request ${id} not found`);
+    // Only the two participants can post; admins are read-only, and anyone
+    // else gets a 404 so the request's existence stays hidden.
+    if (request.learnerId !== clerkId && request.teacherId !== clerkId) {
+      throw new NotFoundException(`Request ${id} not found`);
+    }
+    if (request.teacherId === null) {
+      throw new ConflictException(
+        'Messages open once a teacher accepts this request',
+      );
+    }
+
+    const body = dto.body.trim();
+    if (!body) throw new BadRequestException('Write a message first.');
+
+    const message = await this.prisma.helpRequestMessage.create({
+      data: { requestId: id, authorId: clerkId, body },
+      include: MESSAGE_INCLUDE,
+    });
+
+    // Best-effort: the message is saved either way, so a ping failure must
+    // not turn a sent note into a 500.
+    const recipientId =
+      request.learnerId === clerkId ? request.teacherId : request.learnerId;
+    try {
+      await this.notificationsService.notifyMessageCreated(
+        id,
+        recipientId,
+        clerkId,
+        body,
+      );
+    } catch {
+      // The recipient still sees the message on the request page.
+    }
+    return message;
   }
 }

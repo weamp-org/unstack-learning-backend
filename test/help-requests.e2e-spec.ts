@@ -73,6 +73,10 @@ describe('HelpRequests (e2e)', () => {
       upsert: jest.fn(),
       findUnique: jest.fn(),
     },
+    helpRequestMessage: {
+      findMany: jest.fn(),
+      create: jest.fn(),
+    },
     helpSession: {
       create: jest.fn(),
       update: jest.fn(),
@@ -90,6 +94,7 @@ describe('HelpRequests (e2e)', () => {
     notifyRequestAccepted: jest.fn(),
     notifySessionUpdated: jest.fn(),
     notifyFeedbackCreated: jest.fn(),
+    notifyMessageCreated: jest.fn(),
     escalateStaleRequests: jest.fn(),
   };
 
@@ -506,6 +511,106 @@ describe('HelpRequests (e2e)', () => {
       await request(app.getHttpServer())
         .get('/api/v1/requests/r-1/feedback')
         .expect(200);
+    });
+  });
+
+  describe('messages', () => {
+    const accepted = {
+      learnerId: 'learner-1',
+      teacherId: 'teacher-1',
+      status: 'ACCEPTED',
+    };
+    const message = {
+      id: 'm-1',
+      requestId: 'r-1',
+      authorId: 'teacher-1',
+      body: 'Share your working?',
+      createdAt: '2026-01-01T00:00:00.000Z',
+      author: { id: 'teacher-1', name: 'Kofi' },
+    };
+
+    it('learner reads and posts to the thread', async () => {
+      prismaMock.user.findUnique.mockResolvedValue({ role: 'STUDENT' });
+      prismaMock.helpRequest.findUnique.mockResolvedValue(accepted);
+      prismaMock.helpRequestMessage.findMany.mockResolvedValue([message]);
+      prismaMock.helpRequestMessage.create.mockResolvedValue(message);
+      const app = await appFor({ authUserId: 'learner-1' });
+      try {
+        await request(app.getHttpServer())
+          .get('/api/v1/requests/r-1/messages')
+          .expect(200)
+          .expect([message]);
+
+        await request(app.getHttpServer())
+          .post('/api/v1/requests/r-1/messages')
+          .send({ body: '  Here is my working  ' })
+          .expect(201)
+          .expect(message);
+        expect(notificationsMock.notifyMessageCreated).toHaveBeenCalledWith(
+          'r-1',
+          'teacher-1',
+          'learner-1',
+          'Here is my working',
+        );
+      } finally {
+        await app.close();
+      }
+    });
+
+    it('rejects an empty body and a thread with no teacher yet', async () => {
+      prismaMock.user.findUnique.mockResolvedValue({ role: 'STUDENT' });
+      prismaMock.helpRequest.findUnique.mockResolvedValue({
+        learnerId: 'learner-1',
+        teacherId: null,
+        status: 'OPEN',
+      });
+      const app = await appFor({ authUserId: 'learner-1' });
+      try {
+        await request(app.getHttpServer())
+          .post('/api/v1/requests/r-1/messages')
+          .send({ body: '' })
+          .expect(400);
+
+        await request(app.getHttpServer())
+          .post('/api/v1/requests/r-1/messages')
+          .send({ body: 'Hi' })
+          .expect(409);
+      } finally {
+        await app.close();
+      }
+    });
+
+    it('hides the thread from unrelated teachers', async () => {
+      prismaMock.user.findUnique.mockResolvedValue({ role: 'TEACHER' });
+      prismaMock.helpRequest.findUnique.mockResolvedValue(accepted);
+      const app = await appFor({ authUserId: 'teacher-2' });
+      try {
+        await request(app.getHttpServer())
+          .get('/api/v1/requests/r-1/messages')
+          .expect(404);
+      } finally {
+        await app.close();
+      }
+    });
+
+    it('lets admins read but not post', async () => {
+      prismaMock.user.findUnique.mockResolvedValue({ role: 'ADMIN' });
+      prismaMock.helpRequest.findUnique.mockResolvedValue(accepted);
+      prismaMock.helpRequestMessage.findMany.mockResolvedValue([message]);
+      const app = await appFor({ authUserId: 'admin-1' });
+      try {
+        await request(app.getHttpServer())
+          .get('/api/v1/requests/r-1/messages')
+          .expect(200)
+          .expect([message]);
+
+        await request(app.getHttpServer())
+          .post('/api/v1/requests/r-1/messages')
+          .send({ body: 'Hi' })
+          .expect(404);
+      } finally {
+        await app.close();
+      }
     });
   });
 
