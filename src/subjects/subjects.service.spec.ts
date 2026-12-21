@@ -173,6 +173,7 @@ describe('SubjectsService', () => {
         name: 'Further Mathematics',
         normalizedName: 'further mathematics',
       };
+      prisma.subject.findMany.mockResolvedValue([{ name: 'Mathematics' }]);
       prisma.subjectWish.upsert.mockResolvedValue(wish);
 
       await expect(
@@ -194,16 +195,33 @@ describe('SubjectsService', () => {
       });
     });
 
-    it('rejects blank names', async () => {
+    it('rejects a subject that is already active in the catalog', async () => {
+      prisma.subject.findMany.mockResolvedValue([{ name: 'Mathematics' }]);
+
+      await expect(
+        service.createWish('learner-1', '  MATHEMATICS '),
+      ).rejects.toThrow(
+        '"Mathematics" is already available — choose it from the list.',
+      );
+      expect(prisma.subjectWish.upsert).not.toHaveBeenCalled();
+      expect(prisma.subject.findMany).toHaveBeenCalledWith({
+        where: { isActive: true },
+        select: { name: true },
+      });
+    });
+
+    it('rejects blank names before querying the catalog', async () => {
       await expect(service.createWish('learner-1', '   ')).rejects.toThrow(
         'Enter a subject name.',
       );
+      expect(prisma.subject.findMany).not.toHaveBeenCalled();
       expect(prisma.subjectWish.upsert).not.toHaveBeenCalled();
     });
   });
 
   describe('listWishes', () => {
     it('groups case and whitespace variants and sorts by count', async () => {
+      prisma.subject.findMany.mockResolvedValue([]);
       prisma.subjectWish.findMany.mockResolvedValue([
         {
           name: 'further  maths',
@@ -238,6 +256,42 @@ describe('SubjectsService', () => {
         select: { name: true, normalizedName: true, createdAt: true },
         orderBy: { createdAt: 'desc' },
       });
+      expect(prisma.subject.findMany).toHaveBeenCalledWith({
+        where: { isActive: true },
+        select: { name: true },
+      });
+    });
+
+    it('hides wishes that now match an active catalog subject', async () => {
+      prisma.subject.findMany.mockResolvedValue([
+        { name: 'Mathematics' },
+        { name: 'Further Maths' },
+      ]);
+      prisma.subjectWish.findMany.mockResolvedValue([
+        {
+          name: 'mathematics',
+          normalizedName: 'mathematics',
+          createdAt: new Date('2026-03-04'),
+        },
+        {
+          name: 'Further  Maths',
+          normalizedName: 'further maths',
+          createdAt: new Date('2026-03-03'),
+        },
+        {
+          name: 'Economics',
+          normalizedName: 'economics',
+          createdAt: new Date('2026-03-02'),
+        },
+      ]);
+
+      await expect(service.listWishes()).resolves.toEqual([
+        {
+          name: 'Economics',
+          count: 1,
+          latestAt: new Date('2026-03-02'),
+        },
+      ]);
     });
   });
 

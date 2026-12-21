@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ConflictException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -69,6 +70,12 @@ export class SubjectsService {
     const name = collapseWhitespace(rawName);
     if (!name) throw new BadRequestException('Enter a subject name.');
     const normalizedName = name.toLowerCase();
+    const supported = await this.findActiveSubject(normalizedName);
+    if (supported) {
+      throw new ConflictException(
+        `"${supported.name}" is already available — choose it from the list.`,
+      );
+    }
     return this.prisma.subjectWish.upsert({
       where: {
         learnerId_normalizedName: { learnerId: clerkId, normalizedName },
@@ -79,20 +86,31 @@ export class SubjectsService {
   }
 
   /// Admin demand list: one row per distinct subject, most requested first.
-  /// Counts only — never who asked.
+  /// Counts only — never who asked. Wishes that now match an active catalog
+  /// subject are hidden so adding the subject clears it off the list.
   async listWishes(): Promise<
     { name: string; count: number; latestAt: Date }[]
   > {
-    const rows = await this.prisma.subjectWish.findMany({
-      select: { name: true, normalizedName: true, createdAt: true },
-      orderBy: { createdAt: 'desc' },
-    });
+    const [rows, activeSubjects] = await Promise.all([
+      this.prisma.subjectWish.findMany({
+        select: { name: true, normalizedName: true, createdAt: true },
+        orderBy: { createdAt: 'desc' },
+      }),
+      this.prisma.subject.findMany({
+        where: { isActive: true },
+        select: { name: true },
+      }),
+    ]);
+    const supported = new Set(
+      activeSubjects.map((subject) => normalizeSubjectName(subject.name)),
+    );
     // Newest first, so the first spelling encountered represents the group.
     const groups = new Map<
       string,
       { name: string; count: number; latestAt: Date }
     >();
     for (const row of rows) {
+      if (supported.has(row.normalizedName)) continue;
       const group = groups.get(row.normalizedName);
       if (group) {
         group.count += 1;
@@ -109,6 +127,19 @@ export class SubjectsService {
     );
   }
 
+  /// Active subject whose normalized name matches, if any. The catalog is
+  /// small enough to compare in memory; this keeps whitespace/case variants
+  /// aligned with how wishes are normalized.
+  private async findActiveSubject(normalizedName: string) {
+    const activeSubjects = await this.prisma.subject.findMany({
+      where: { isActive: true },
+      select: { name: true },
+    });
+    return activeSubjects.find(
+      (subject) => normalizeSubjectName(subject.name) === normalizedName,
+    );
+  }
+
   async remove(id: string) {
     // Deletion is refused (P2003 → 400) once teachers or help requests
     // reference the subject — deactivate via PATCH instead.
@@ -119,6 +150,10 @@ export class SubjectsService {
 
 function collapseWhitespace(value: string): string {
   return value.trim().replace(/\s+/g, ' ');
+}
+
+function normalizeSubjectName(value: string): string {
+  return collapseWhitespace(value).toLowerCase();
 }
 
 function slugify(name: string): string {

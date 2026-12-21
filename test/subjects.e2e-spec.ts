@@ -146,6 +146,23 @@ describe('Subjects (e2e)', () => {
     }
   });
 
+  it('POST /api/v1/subjects/wishes rejects subjects already in the catalog', async () => {
+    prismaMock.subjectWish.upsert.mockClear();
+    prismaMock.user.findUnique.mockResolvedValue({ role: 'STUDENT' });
+    const authed = await appWithOverrides('learner-1');
+    try {
+      const res = await request(authed.getHttpServer())
+        .post('/api/v1/subjects/wishes')
+        .send({ name: ' mathematics ' })
+        .expect(409);
+      const body = res.body as { message?: string };
+      expect(body.message).toContain('already available');
+      expect(prismaMock.subjectWish.upsert).not.toHaveBeenCalled();
+    } finally {
+      await authed.close();
+    }
+  });
+
   it('GET /api/v1/subjects/wishes is admin-only', async () => {
     prismaMock.user.findUnique.mockResolvedValue({ role: 'STUDENT' });
     const learner = await appWithOverrides('learner-1');
@@ -158,13 +175,30 @@ describe('Subjects (e2e)', () => {
     }
 
     prismaMock.user.findUnique.mockResolvedValue({ role: 'ADMIN' });
-    prismaMock.subjectWish.findMany.mockResolvedValue([]);
+    prismaMock.subjectWish.findMany.mockResolvedValue([
+      {
+        name: 'Mathematics',
+        normalizedName: 'mathematics',
+        createdAt: new Date('2026-03-04T00:00:00.000Z'),
+      },
+      {
+        name: 'Economics',
+        normalizedName: 'economics',
+        createdAt: new Date('2026-03-02T00:00:00.000Z'),
+      },
+    ]);
     const admin = await appWithOverrides('admin-1');
     try {
       await request(admin.getHttpServer())
         .get('/api/v1/subjects/wishes')
         .expect(200)
-        .expect([]);
+        .expect([
+          {
+            name: 'Economics',
+            count: 1,
+            latestAt: '2026-03-02T00:00:00.000Z',
+          },
+        ]);
     } finally {
       await admin.close();
     }
