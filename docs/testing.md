@@ -18,6 +18,9 @@ pnpm test:cov
 # E2E tests
 pnpm test:e2e
 
+# Integration tests (real PostgreSQL; see below)
+pnpm test:integration
+
 # Unit tests in watch mode
 pnpm test:watch
 ```
@@ -257,3 +260,81 @@ it('GET /api/v1', () => {
   must stay in sync with the `ThrottlerModule` options in `src/app.module.ts`
 - Run `pnpm exec jest --config ./test/jest-e2e.json --randomize` to check that
   suites do not depend on execution order
+
+## Integration tests (PostgreSQL)
+
+`test/integration/` runs the real application against a **real PostgreSQL
+database**. Prisma is not mocked: transactions, constraints, cascades and
+migrations are exercised as deployed. Only external services are doubled
+(Clerk via the Stage 1 auth stub, R2/S3 and web-push via in-memory stand-ins).
+
+### Database safety model
+
+The suite may only touch one dedicated, disposable database:
+
+- Connection comes from `INTEGRATION_DATABASE_URL` only. `DATABASE_URL` is
+  **never** used as a fallback, so a development/production connection string
+  cannot leak in.
+- The URL must be a plain connection string: **no query parameters and no
+  fragment**. PostgreSQL drivers honour `?host=`, `?port=` and `?user=`, which
+  would otherwise override the validated target, so such URLs are rejected
+  before any connection.
+- The database name must be exactly `unstack_learning_integration_test`.
+- The host must be loopback (`localhost`, `127.0.0.1` or `::1`).
+- The database must carry the identity marker
+  `unstack-learning integration tests: disposable` in its PostgreSQL comment.
+- The actual target is confirmed with `SELECT current_database()` before any
+  migration, truncation or query.
+- The maintenance connection is confirmed to be on the `postgres` database
+  before creating or dropping anything.
+
+Every check fails closed. The app Prisma client, the maintenance connection and
+the Prisma CLI all use the same canonical, guard-validated connection string;
+driver-level parameters cannot redirect the host, port, database or credentials.
+Prisma CLI commands receive that URL as their own `DATABASE_URL`, so the parent
+environment and `.env` files are left untouched.
+
+### Local setup
+
+Add the variable (see `.env.local.example`, and use your `POSTGRES_PORT`):
+
+```bash
+INTEGRATION_DATABASE_URL="postgresql://postgres:password@localhost:5432/unstack_learning_integration_test"
+```
+
+Then initialise once. The command verifies the target first; if the database
+already exists, it is dropped and recreated **only after its identity marker
+checks out** (an unmarked database is never destroyed). Migrations are then
+applied from empty, so every run exercises the full migration history:
+
+```bash
+pnpm test:integration:init
+```
+
+Run the suite (validates the target and applies pending migrations only):
+
+```bash
+pnpm test:integration
+```
+
+The runner enables Node's `--experimental-vm-modules`, because Prisma 7's WASM
+query compiler loads through a dynamic `import()` that Jest's CommonJS VM
+requires the flag for. Always run the suite through the npm script.
+
+A marker mismatch (for example, a leftover database with the right name but no
+marker) aborts before anything is dropped or written; drop such a database
+manually and run `test:integration:init` again.
+
+The suite runs serially and truncates application tables between tests
+(`_prisma_migrations` is preserved). `test/integration/migrations.integration-spec.ts`
+checks the migration history, enums, unique indexes and foreign-key delete
+rules directly. `test/integration/guard.integration-spec.ts` covers the safety
+guard itself: query/fragment rejection, canonical URLs, maintenance-database
+verification, and rejection in the real entrypoint before any connection.
+
+### CI
+
+The `integration` job in `.github/workflows/ci.yml` starts a dedicated
+`postgres:18` service on `127.0.0.1`. `test:integration:init` creates the marked
+database and applies every migration from empty, then `test:integration` runs
+the suite. The unit/e2e job is unchanged.

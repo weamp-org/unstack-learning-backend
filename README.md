@@ -12,7 +12,7 @@ The [NestJS](https://nestjs.com/) 11 API for Unstack Learning, with Clerk authen
 - **Rate Limiting** — `@nestjs/throttler`, 100 requests/min per authenticated user (IP fallback for anonymous traffic)
 - **Logging** — Structured JSON logging with `nestjs-pino`, request/response auto-logging, request ID propagation, sensitive header redaction, and a global exception filter
 - **Documentation** — Swagger UI at `/api/v1/documentation` (dev only), auto-generated from decorators and JSDoc
-- **Testing** — Jest unit tests (with mocked Prisma) and Supertest e2e tests
+- **Testing** — Jest unit tests (with mocked Prisma), Supertest e2e tests, and PostgreSQL integration tests
 - **Git hooks** — Husky + lint-staged pre-commit hook (auto-installed on `pnpm install`)
 - **Tooling** — ESLint flat config (typescript-eslint + prettier), Docker Compose for local PostgreSQL
 
@@ -181,24 +181,25 @@ unstack-learning-backend/
 
 The template uses two env files loaded in order: `.env.local` (local overrides, gitignored) then `.env` (shared defaults, gitignored). Copy the example file to get started:
 
-| Variable                       | Required | Default                 | Description                                                                                                         |
-| ------------------------------ | -------- | ----------------------- | ------------------------------------------------------------------------------------------------------------------- |
-| `DATABASE_URL`                 | Yes      | —                       | PostgreSQL connection string (e.g. `postgresql://postgres:postgres@localhost:5432/unstack-learning`)                |
-| `CLERK_PUBLISHABLE_KEY`        | Yes      | —                       | Clerk publishable API key                                                                                           |
-| `CLERK_SECRET_KEY`             | Yes      | —                       | Clerk secret API key                                                                                                |
-| `CLERK_WEBHOOK_SIGNING_SECRET` | Yes\*    | —                       | Clerk webhook signing secret (required for webhook verification)                                                    |
-| `FRONTEND_BASE_URL`            | Yes†     | `http://localhost:3001` | Allowed CORS origin (must be set in production)                                                                     |
-| `VAPID_PUBLIC_KEY`             | No‡      | —                       | Web-push public key (`web-push generate-vapid-keys`); also needed by the frontend as `NEXT_PUBLIC_VAPID_PUBLIC_KEY` |
-| `VAPID_PRIVATE_KEY`            | No‡      | —                       | Web-push private key (required in production alongside the public key and subject)                                  |
-| `VAPID_SUBJECT`                | No‡      | —                       | Contact URI for push services, e.g. `mailto:hello@unstacklearning.weamp.org`                                        |
-| `R2_ACCOUNT_ID`                | Yes§     | —                       | Cloudflare account ID (used to build the endpoint when `R2_ENDPOINT` is absent)                                     |
-| `R2_ENDPOINT`                  | No§      | derived                 | S3 endpoint, `https://<account-id>.r2.cloudflarestorage.com`                                                        |
-| `R2_ACCESS_KEY_ID`             | Yes§     | —                       | R2 API token access key (Object Read & Write, scoped to the bucket)                                                 |
-| `R2_SECRET_ACCESS_KEY`         | Yes§     | —                       | R2 API token secret                                                                                                 |
-| `R2_BUCKET`                    | Yes§     | —                       | Private bucket for request media (e.g. `unstack-learning-media`)                                                    |
-| `PORT`                         | No       | `3000`                  | Application port                                                                                                    |
-| `NODE_ENV`                     | No       | `development`           | Set to `production` to disable Swagger                                                                              |
-| `LOG_LEVEL`                    | No       | `info`/`debug`          | Pino log level (`info` in production, `debug` otherwise)                                                            |
+| Variable                       | Required | Default                 | Description                                                                                                          |
+| ------------------------------ | -------- | ----------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| `DATABASE_URL`                 | Yes      | —                       | PostgreSQL connection string (e.g. `postgresql://postgres:postgres@localhost:5432/unstack-learning`)                 |
+| `INTEGRATION_DATABASE_URL`     | No       | —                       | Disposable DB for integration tests; `unstack_learning_integration_test` on localhost, plain URL (no query/fragment) |
+| `CLERK_PUBLISHABLE_KEY`        | Yes      | —                       | Clerk publishable API key                                                                                            |
+| `CLERK_SECRET_KEY`             | Yes      | —                       | Clerk secret API key                                                                                                 |
+| `CLERK_WEBHOOK_SIGNING_SECRET` | Yes\*    | —                       | Clerk webhook signing secret (required for webhook verification)                                                     |
+| `FRONTEND_BASE_URL`            | Yes†     | `http://localhost:3001` | Allowed CORS origin (must be set in production)                                                                      |
+| `VAPID_PUBLIC_KEY`             | No‡      | —                       | Web-push public key (`web-push generate-vapid-keys`); also needed by the frontend as `NEXT_PUBLIC_VAPID_PUBLIC_KEY`  |
+| `VAPID_PRIVATE_KEY`            | No‡      | —                       | Web-push private key (required in production alongside the public key and subject)                                   |
+| `VAPID_SUBJECT`                | No‡      | —                       | Contact URI for push services, e.g. `mailto:hello@unstacklearning.weamp.org`                                         |
+| `R2_ACCOUNT_ID`                | Yes§     | —                       | Cloudflare account ID (used to build the endpoint when `R2_ENDPOINT` is absent)                                      |
+| `R2_ENDPOINT`                  | No§      | derived                 | S3 endpoint, `https://<account-id>.r2.cloudflarestorage.com`                                                         |
+| `R2_ACCESS_KEY_ID`             | Yes§     | —                       | R2 API token access key (Object Read & Write, scoped to the bucket)                                                  |
+| `R2_SECRET_ACCESS_KEY`         | Yes§     | —                       | R2 API token secret                                                                                                  |
+| `R2_BUCKET`                    | Yes§     | —                       | Private bucket for request media (e.g. `unstack-learning-media`)                                                     |
+| `PORT`                         | No       | `3000`                  | Application port                                                                                                     |
+| `NODE_ENV`                     | No       | `development`           | Set to `production` to disable Swagger                                                                               |
+| `LOG_LEVEL`                    | No       | `info`/`debug`          | Pino log level (`info` in production, `debug` otherwise)                                                             |
 
 \* Required for the Clerk webhook flow, which keeps the local `User` table in sync.
 † Enforced at startup in production; falls back to `http://localhost:3001` with a warning otherwise.
@@ -207,23 +208,25 @@ The template uses two env files loaded in order: `.env.local` (local overrides, 
 
 ## Scripts
 
-| Command                   | Description                                          |
-| ------------------------- | ---------------------------------------------------- |
-| `pnpm install`            | Install all dependencies                             |
-| `pnpm start:dev`          | Start dev server with file watching                  |
-| `pnpm start:debug`        | Start dev server in debug mode                       |
-| `pnpm start:prod`         | Run compiled production build (`node dist/src/main`) |
-| `pnpm build`              | Compile to `dist/` (`deleteOutDir: true`)            |
-| `pnpm lint`               | Run ESLint on source and test files                  |
-| `pnpm format`             | Format source files with Prettier                    |
-| `pnpm format:check`       | Check formatting (CI use)                            |
-| `pnpm typecheck`          | Run `tsc --noEmit` for type errors                   |
-| `pnpm test`               | Run unit tests (Jest, `*.spec.ts`)                   |
-| `pnpm test:e2e`           | Run e2e tests (Jest, `*.e2e-spec.ts`)                |
-| `pnpm test:cov`           | Run unit tests with coverage                         |
-| `pnpm prisma generate`    | Regenerate Prisma client after schema changes        |
-| `pnpm prisma migrate dev` | Create and apply a new migration                     |
-| `pnpm prisma db seed`     | Seed the database (`prisma/seed.ts`, idempotent)     |
+| Command                      | Description                                              |
+| ---------------------------- | -------------------------------------------------------- |
+| `pnpm install`               | Install all dependencies                                 |
+| `pnpm start:dev`             | Start dev server with file watching                      |
+| `pnpm start:debug`           | Start dev server in debug mode                           |
+| `pnpm start:prod`            | Run compiled production build (`node dist/src/main`)     |
+| `pnpm build`                 | Compile to `dist/` (`deleteOutDir: true`)                |
+| `pnpm lint`                  | Run ESLint on source and test files                      |
+| `pnpm format`                | Format source files with Prettier                        |
+| `pnpm format:check`          | Check formatting (CI use)                                |
+| `pnpm typecheck`             | Run `tsc --noEmit` for type errors                       |
+| `pnpm test`                  | Run unit tests (Jest, `*.spec.ts`)                       |
+| `pnpm test:e2e`              | Run e2e tests (Jest, `*.e2e-spec.ts`)                    |
+| `pnpm test:integration:init` | Create/reset the marked integration database and migrate |
+| `pnpm test:integration`      | Run PostgreSQL integration tests                         |
+| `pnpm test:cov`              | Run unit tests with coverage                             |
+| `pnpm prisma generate`       | Regenerate Prisma client after schema changes            |
+| `pnpm prisma migrate dev`    | Create and apply a new migration                         |
+| `pnpm prisma db seed`        | Seed the database (`prisma/seed.ts`, idempotent)         |
 
 ## API overview
 
