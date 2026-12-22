@@ -30,10 +30,11 @@ The endpoint uses `@SkipThrottle()` so it bypasses rate limiting.
 
 All responses have an empty body; only the status code is significant:
 
-| Status            | When                                                                                    |
-| ----------------- | --------------------------------------------------------------------------------------- |
-| `204 No Content`  | Webhook processed successfully, skipped (already in sync), or event type is not handled |
-| `400 Bad Request` | Missing user ID, signature verification failure, or handler error                       |
+| Status                      | When                                                                                                                |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `204 No Content`            | Webhook processed successfully, idempotently skipped (e.g. delete of an unknown user), or event type is not handled |
+| `400 Bad Request`           | Signature verification failure, missing user ID, or Clerk user missing an email address                             |
+| `500 Internal Server Error` | Transient processing failure (database or Clerk API) — Clerk retries the delivery                                   |
 
 ---
 
@@ -45,47 +46,37 @@ Incoming webhooks are verified using `verifyWebhook` from `@clerk/express/webhoo
 
 ### Event types
 
-#### `user.created`
+#### `user.created` and `user.updated`
 
 ```ts
-case 'user.created':
-  await this.prisma.user.upsert({
-    where: { id: data.id },
-    create: { id: data.id, name, email },
-    update: { name, email },
-  });
-```
-
-Upserts the user — creates if new, updates if already exists (handles retries or race conditions).
-
-#### `user.updated`
-
-```ts
-// existence check is handled in handleClerkWebhook before dispatch
-await this.prismaService.user.update({
+await this.prismaService.user.upsert({
   where: { id: userClerkId },
-  data: { name, email },
+  update: { name, email, imageUrl },
+  create: { id: userClerkId, name, email, imageUrl },
 });
 ```
 
-Only updates if the user already exists locally (the routing method checks existence before calling this handler). This prevents creating local records for Clerk users that were not auto-provisioned by `ClerkAuthGuard`.
+Both events upsert from the current Clerk user data. Creating on `user.updated` heals a row whose `user.created` event was missed or arrived late.
 
 #### `user.deleted`
 
 ```ts
-// existence check is handled in handleClerkWebhook before dispatch
-await this.prismaService.user.delete({
+const { count } = await this.prismaService.user.deleteMany({
   where: { id: userClerkId },
 });
 ```
 
-Only deletes if the user exists locally. The routing method silently skips deletion if the user was never created locally.
+Deletes the local row if it exists. `deleteMany` makes repeat deliveries (Clerk retries failed webhooks) idempotent instead of failing with `P2025`.
 
 ### Error handling
 
+- Signature verification failure → `400` (empty body)
 - Missing `data.id` in any event → `400` (empty body)
+- Clerk user missing an email address → `400` (empty body)
 - Unknown event type → `204` (empty body; logged as a warning and ignored)
-- Signature verification failure or any other handler exception → `400` (empty body, details in server logs)
+- Any other processing exception → `500` (empty body, details in server logs), so Clerk retries the delivery
+
+Clerk delivers webhooks at least once and retries any non-2xx response, so event handlers must stay idempotent. Sending a non-2xx does not guarantee recovery if retries are exhausted; the `ClerkAuthGuard` lazy-create path only covers a missed `user.created`.
 
 ---
 

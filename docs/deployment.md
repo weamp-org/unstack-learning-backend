@@ -25,8 +25,9 @@ Ensure these variables are set in production:
 | `LOG_LEVEL`                    | No       | Pino log level (`info` in production, `debug` otherwise)       |
 
 The server fails fast at startup when `DATABASE_URL` is missing, or when any
-of `CLERK_PUBLISHABLE_KEY`, `CLERK_SECRET_KEY`, or `FRONTEND_BASE_URL` is
-missing in production.
+of `CLERK_PUBLISHABLE_KEY`, `CLERK_SECRET_KEY`,
+`CLERK_WEBHOOK_SIGNING_SECRET`, or `FRONTEND_BASE_URL` is missing in
+production.
 
 ---
 

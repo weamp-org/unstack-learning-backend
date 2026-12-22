@@ -11,6 +11,8 @@ const supportedClerkEvents = {
   userDeleted: 'user.deleted',
 } as const;
 
+class MissingEmailError extends Error {}
+
 @Injectable()
 export class WebhooksService {
   private logger = new Logger(WebhooksService.name);
@@ -26,7 +28,9 @@ export class WebhooksService {
       clerkUser.emailAddresses?.[0]?.emailAddress;
 
     if (!email) {
-      throw new Error(`Clerk user ${userClerkId} is missing an email address`);
+      throw new MissingEmailError(
+        `Clerk user ${userClerkId} is missing an email address`,
+      );
     }
 
     // Clerk always serves an image URL (a generated avatar when the user
@@ -36,7 +40,7 @@ export class WebhooksService {
     return { name, email, imageUrl };
   }
 
-  private async handleUserCreated(userClerkId: string) {
+  private async upsertClerkUser(userClerkId: string) {
     const { name, email, imageUrl } = await this.resolveClerkUser(userClerkId);
 
     await this.prismaService.user.upsert({
@@ -49,77 +53,87 @@ export class WebhooksService {
         imageUrl,
       },
     });
+  }
+
+  private async handleUserCreated(userClerkId: string) {
+    await this.upsertClerkUser(userClerkId);
 
     this.logger.log(`User with id "${userClerkId}" has been created`);
   }
 
   private async handleUserUpdated(userClerkId: string) {
-    const { name, email, imageUrl } = await this.resolveClerkUser(userClerkId);
-
-    await this.prismaService.user.update({
-      where: { id: userClerkId },
-      data: { name, email, imageUrl },
-    });
+    // Upsert rather than update: a late user.updated can arrive after a missed
+    // user.created, and creating the row from current Clerk data heals it.
+    await this.upsertClerkUser(userClerkId);
 
     this.logger.log(`User with id "${userClerkId}" has been updated`);
   }
 
   private async handleUserDeleted(userClerkId: string) {
-    await this.prismaService.user.delete({
+    // deleteMany is idempotent: Clerk retries failed deliveries, and a repeat
+    // user.deleted must not fail with P2025.
+    const { count } = await this.prismaService.user.deleteMany({
       where: { id: userClerkId },
     });
+
+    if (count === 0) {
+      this.logger.warn(
+        `User with id "${userClerkId}" not found. Skipping user.deleted event.`,
+      );
+      return;
+    }
 
     this.logger.log(`User with id "${userClerkId}" has been deleted`);
   }
 
   async handleClerkWebhook(req: Request, res: Response) {
-    try {
-      const event = await verifyWebhook(req);
-      const userClerkId = event.data?.id;
+    let event: Awaited<ReturnType<typeof verifyWebhook>>;
 
-      if (!userClerkId) {
-        this.logger.warn('Missing user id in event data');
+    try {
+      event = await verifyWebhook(req);
+    } catch (error) {
+      this.logger.warn(
+        `Webhook verification failed: ${(error as Error).message}`,
+      );
+
+      return res.sendStatus(400);
+    }
+
+    const userClerkId = event.data?.id;
+
+    if (!userClerkId) {
+      this.logger.warn('Missing user id in event data');
+
+      return res.sendStatus(400);
+    }
+
+    this.logger.log(
+      `Received Clerk event of type "${event.type}" for user with id "${userClerkId}"`,
+    );
+
+    try {
+      if (event.type === supportedClerkEvents.userCreated) {
+        await this.handleUserCreated(userClerkId);
+      } else if (event.type === supportedClerkEvents.userUpdated) {
+        await this.handleUserUpdated(userClerkId);
+      } else if (event.type === supportedClerkEvents.userDeleted) {
+        await this.handleUserDeleted(userClerkId);
+      } else {
+        this.logger.warn(`Unknown event type: ${event.type}`);
+      }
+
+      return res.sendStatus(204);
+    } catch (error) {
+      if (error instanceof MissingEmailError) {
+        this.logger.warn(error.message);
 
         return res.sendStatus(400);
       }
 
-      this.logger.log(
-        `Received Clerk event of type "${event.type}" for user with id "${userClerkId}"`,
-      );
-
-      if (event.type === supportedClerkEvents.userCreated) {
-        await this.handleUserCreated(userClerkId);
-      } else if (
-        event.type === supportedClerkEvents.userUpdated ||
-        event.type === supportedClerkEvents.userDeleted
-      ) {
-        const user = await this.prismaService.user.findUnique({
-          where: { id: userClerkId },
-        });
-
-        if (!user) {
-          this.logger.warn(
-            `User with id "${userClerkId}" not found. Skipping ${event.type} event.`,
-          );
-
-          return res.sendStatus(204);
-        }
-
-        if (event.type === supportedClerkEvents.userUpdated) {
-          await this.handleUserUpdated(userClerkId);
-        } else {
-          await this.handleUserDeleted(userClerkId);
-        }
-      } else {
-        this.logger.warn(`Unknown event type: ${event.type}`);
-
-        return res.sendStatus(204);
-      }
-      return res.sendStatus(204);
-    } catch (error) {
+      // Transient processing failures return 5xx so Clerk retries the event.
       this.logger.error((error as Error).message, (error as Error).stack);
 
-      return res.sendStatus(400);
+      return res.sendStatus(500);
     }
   }
 }

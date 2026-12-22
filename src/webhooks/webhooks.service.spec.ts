@@ -31,18 +31,12 @@ describe('WebhooksService', () => {
   let service: WebhooksService;
   let prismaService: {
     user: {
-      create: jest.Mock;
       upsert: jest.Mock;
-      update: jest.Mock;
-      delete: jest.Mock;
-      findUnique: jest.Mock;
+      deleteMany: jest.Mock;
     };
   };
-  let mockUserCreate: jest.Mock;
   let mockUserUpsert: jest.Mock;
-  let mockUserUpdate: jest.Mock;
-  let mockUserDelete: jest.Mock;
-  let mockUserFindUnique: jest.Mock;
+  let mockUserDeleteMany: jest.Mock;
 
   const mockClerkUser = {
     fullName: 'John Doe',
@@ -60,11 +54,8 @@ describe('WebhooksService', () => {
           provide: PrismaService,
           useValue: {
             user: {
-              create: jest.fn(),
               upsert: jest.fn(),
-              update: jest.fn(),
-              delete: jest.fn(),
-              findUnique: jest.fn(),
+              deleteMany: jest.fn(),
             },
           },
         },
@@ -73,12 +64,11 @@ describe('WebhooksService', () => {
 
     service = module.get(WebhooksService);
     prismaService = module.get(PrismaService);
-    mockUserCreate = prismaService.user.create;
     mockUserUpsert = prismaService.user.upsert;
-    mockUserUpdate = prismaService.user.update;
-    mockUserDelete = prismaService.user.delete;
-    mockUserFindUnique = prismaService.user.findUnique;
+    mockUserDeleteMany = prismaService.user.deleteMany;
 
+    jest.spyOn(service['logger'], 'log').mockImplementation(() => {});
+    jest.spyOn(service['logger'], 'warn').mockImplementation(() => {});
     jest.spyOn(service['logger'], 'error').mockImplementation(() => {});
 
     jest.clearAllMocks();
@@ -121,7 +111,7 @@ describe('WebhooksService', () => {
     });
 
     describe('user.updated', () => {
-      it('updates the user in db and returns 204 when user exists', async () => {
+      it('upserts the user in db and returns 204', async () => {
         const req = mockReq();
         const { res, sendStatus } = createMockResponse();
 
@@ -130,35 +120,23 @@ describe('WebhooksService', () => {
           data: { id: 'clerk_123' },
         });
         mockGetUser.mockResolvedValue(mockClerkUser);
-        mockUserFindUnique.mockResolvedValue({ id: 'clerk_123' });
 
         await service.handleClerkWebhook(req, res);
 
-        expect(mockUserUpdate).toHaveBeenCalledWith({
+        expect(mockUserUpsert).toHaveBeenCalledWith({
           where: { id: 'clerk_123' },
-          data: {
+          update: {
+            name: 'John Doe',
+            email: 'john@example.com',
+            imageUrl: 'https://img.clerk.com/john-doe',
+          },
+          create: {
+            id: 'clerk_123',
             name: 'John Doe',
             email: 'john@example.com',
             imageUrl: 'https://img.clerk.com/john-doe',
           },
         });
-        expect(sendStatus).toHaveBeenCalledWith(204);
-      });
-
-      it('returns 204 without updating when user does not exist', async () => {
-        const req = mockReq();
-        const { res, sendStatus } = createMockResponse();
-
-        mockVerifyWebhook.mockResolvedValue({
-          type: 'user.updated',
-          data: { id: 'clerk_123' },
-        });
-        mockUserFindUnique.mockResolvedValue(null);
-
-        await service.handleClerkWebhook(req, res);
-
-        expect(mockGetUser).not.toHaveBeenCalled();
-        expect(mockUserUpdate).not.toHaveBeenCalled();
         expect(sendStatus).toHaveBeenCalledWith(204);
       });
     });
@@ -172,17 +150,17 @@ describe('WebhooksService', () => {
           type: 'user.deleted',
           data: { id: 'clerk_123' },
         });
-        mockUserFindUnique.mockResolvedValue({ id: 'clerk_123' });
+        mockUserDeleteMany.mockResolvedValue({ count: 1 });
 
         await service.handleClerkWebhook(req, res);
 
-        expect(mockUserDelete).toHaveBeenCalledWith({
+        expect(mockUserDeleteMany).toHaveBeenCalledWith({
           where: { id: 'clerk_123' },
         });
         expect(sendStatus).toHaveBeenCalledWith(204);
       });
 
-      it('returns 204 without deleting when user does not exist', async () => {
+      it('returns 204 without failing when user does not exist', async () => {
         const req = mockReq();
         const { res, sendStatus } = createMockResponse();
 
@@ -190,11 +168,13 @@ describe('WebhooksService', () => {
           type: 'user.deleted',
           data: { id: 'clerk_123' },
         });
-        mockUserFindUnique.mockResolvedValue(null);
+        mockUserDeleteMany.mockResolvedValue({ count: 0 });
 
         await service.handleClerkWebhook(req, res);
 
-        expect(mockUserDelete).not.toHaveBeenCalled();
+        expect(mockUserDeleteMany).toHaveBeenCalledWith({
+          where: { id: 'clerk_123' },
+        });
         expect(sendStatus).toHaveBeenCalledWith(204);
       });
     });
@@ -209,6 +189,7 @@ describe('WebhooksService', () => {
         await service.handleClerkWebhook(req, res);
 
         expect(sendStatus).toHaveBeenCalledWith(400);
+        expect(mockGetUser).not.toHaveBeenCalled();
       });
 
       it('returns 400 when user id is missing from event data', async () => {
@@ -223,7 +204,7 @@ describe('WebhooksService', () => {
         await service.handleClerkWebhook(req, res);
 
         expect(sendStatus).toHaveBeenCalledWith(400);
-        expect(mockUserCreate).not.toHaveBeenCalled();
+        expect(mockUserUpsert).not.toHaveBeenCalled();
       });
 
       it('returns 204 for unknown event types', async () => {
@@ -256,6 +237,22 @@ describe('WebhooksService', () => {
         await service.handleClerkWebhook(req, res);
 
         expect(sendStatus).toHaveBeenCalledWith(400);
+      });
+
+      it('returns 500 when processing fails so Clerk retries', async () => {
+        const req = mockReq();
+        const { res, sendStatus } = createMockResponse();
+
+        mockVerifyWebhook.mockResolvedValue({
+          type: 'user.created',
+          data: { id: 'clerk_123' },
+        });
+        mockGetUser.mockResolvedValue(mockClerkUser);
+        mockUserUpsert.mockRejectedValue(new Error('db down'));
+
+        await service.handleClerkWebhook(req, res);
+
+        expect(sendStatus).toHaveBeenCalledWith(500);
       });
     });
   });

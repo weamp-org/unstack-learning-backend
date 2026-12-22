@@ -201,7 +201,7 @@ The template uses two env files loaded in order: `.env.local` (local overrides, 
 | `NODE_ENV`                     | No       | `development`           | Set to `production` to disable Swagger                                                                               |
 | `LOG_LEVEL`                    | No       | `info`/`debug`          | Pino log level (`info` in production, `debug` otherwise)                                                             |
 
-\* Required for the Clerk webhook flow, which keeps the local `User` table in sync.
+\* Enforced at startup in production; required for the Clerk webhook flow that keeps the local `User` table in sync.
 † Enforced at startup in production; falls back to `http://localhost:3001` with a warning otherwise.
 ‡ Subscribing works without VAPID keys, but sending (including `POST /push/test`) 503s; all three are enforced at startup in production.
 § Media uploads presign directly to R2, so the app starts but `/media/*` fails without these; enforced at startup in production.

@@ -40,7 +40,7 @@ request → is @Public()? → yes → allow
        → no → fetch user from Clerk API → create local User record → allow
 ```
 
-**Auto-provisioning detail:** When a user authenticates for the first time, their Clerk user ID isn't in your database. The guard fetches the user from Clerk via `clerkClient.users.getUser(userId)`, extracts `fullName` (or `username`) and `primaryEmailAddress`, and creates a local `User` record with the default `STUDENT` role. Subsequent requests hit the database directly. The guard never accepts a client-supplied role, so users cannot escalate themselves to `TEACHER` or `ADMIN`.
+**Auto-provisioning detail:** When a user authenticates for the first time, their Clerk user ID isn't in your database. The guard fetches the user from Clerk via `clerkClient.users.getUser(userId)`, extracts `fullName` (or `username`), `primaryEmailAddress`, and `imageUrl`, and creates a local `User` record with the default `STUDENT` role. Subsequent requests hit the database directly. The guard never accepts a client-supplied role, so users cannot escalate themselves to `TEACHER` or `ADMIN`. This fallback only covers a missed `user.created`; profile updates and deletions rely on Clerk webhooks (see `docs/webhooks.md`).
 
 An error is thrown if the Clerk user record is missing an email address.
 

@@ -54,6 +54,8 @@ export class ClerkAuthGuard implements CanActivate {
       throw new Error(`Clerk user ${clerkId} is missing an email address`);
     }
 
+    const imageUrl = clerkUser.imageUrl ?? null;
+
     await this.prismaService.user.upsert({
       where: { id: clerkId },
       update: {},
@@ -61,6 +63,7 @@ export class ClerkAuthGuard implements CanActivate {
         id: clerkId,
         name,
         email,
+        imageUrl,
       },
     });
   }

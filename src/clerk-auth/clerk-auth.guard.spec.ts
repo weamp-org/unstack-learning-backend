@@ -69,6 +69,7 @@ describe('ClerkAuthGuard', () => {
       username: 'johndoe',
       primaryEmailAddress: { emailAddress: 'john@example.com' },
       emailAddresses: [{ emailAddress: 'john@example.com' }],
+      imageUrl: 'https://img.clerk.com/john-doe',
     };
 
     (getAuth as jest.Mock).mockReturnValue({ userId: 'user_123' });
@@ -87,6 +88,7 @@ describe('ClerkAuthGuard', () => {
         id: 'user_123',
         name: 'John Doe',
         email: 'john@example.com',
+        imageUrl: 'https://img.clerk.com/john-doe',
       },
     });
   });

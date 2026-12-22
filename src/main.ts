@@ -29,6 +29,7 @@ async function bootstrap() {
     for (const key of [
       'CLERK_PUBLISHABLE_KEY',
       'CLERK_SECRET_KEY',
+      'CLERK_WEBHOOK_SIGNING_SECRET',
       'FRONTEND_BASE_URL',
       'VAPID_PUBLIC_KEY',
       'VAPID_PRIVATE_KEY',
@@ -40,11 +41,6 @@ async function bootstrap() {
       if (!configService.get<string>(key)) {
         throw new Error(`${key} environment variable is not set`);
       }
-    }
-    if (!configService.get<string>('CLERK_WEBHOOK_SIGNING_SECRET')) {
-      logger.warn(
-        'CLERK_WEBHOOK_SIGNING_SECRET is not set: Clerk webhook verification will reject requests',
-      );
     }
   }
 
