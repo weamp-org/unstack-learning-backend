@@ -13,36 +13,33 @@ const SUBJECTS = [
   {
     name: 'Biology',
     slug: 'biology',
-    description: 'The study of living organisms, offered as an SHS elective.',
+    description: 'Cells, genetics, ecology and the human body for SHS.',
   },
   {
     name: 'Chemistry',
     slug: 'chemistry',
-    description:
-      'The study of matter and its interactions, offered as an SHS elective.',
+    description: 'Atoms, bonding, reactions and organic chemistry for SHS.',
   },
   {
     name: 'Physics',
     slug: 'physics',
-    description:
-      'The study of matter, energy, and their interactions, offered as an SHS elective.',
+    description: 'Forces, motion, electricity, waves and energy for SHS.',
   },
   {
     name: 'Additional Mathematics',
     slug: 'additional-mathematics',
     description:
-      'Elective mathematics for SHS (formerly Elective Mathematics).',
+      'Calculus, vectors and trigonometry (formerly Elective Maths).',
   },
   {
     name: 'Mathematics',
     slug: 'mathematics',
-    description: 'Core mathematics for SHS (formerly Core Mathematics).',
+    description: 'Core maths: algebra, geometry, statistics and probability.',
   },
   {
     name: 'General Science',
     slug: 'general-science',
-    description:
-      'Core science for SHS under the new curriculum (formerly Integrated Science).',
+    description: 'Integrated science for SHS: biology, chemistry and physics.',
   },
 ];
 
