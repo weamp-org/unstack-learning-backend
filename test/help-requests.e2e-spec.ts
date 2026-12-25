@@ -272,6 +272,7 @@ describe('HelpRequests (e2e)', () => {
         expect.objectContaining({
           where: {
             status: 'OPEN',
+            learnerId: { not: 'teacher-1' },
             subject: { teachers: { some: { teacherId: 'teacher-1' } } },
             NOT: { decisions: { some: { teacherId: 'teacher-1' } } },
           },
@@ -355,6 +356,18 @@ describe('HelpRequests (e2e)', () => {
         .patch('/api/v1/requests/r-1/decline')
         .expect(200)
         .expect({ id: 'r-1', declined: true });
+    });
+
+    it('PATCH /api/v1/requests/:id/accept forbids accepting your own request', async () => {
+      txMock.helpRequest.findUnique.mockResolvedValue({
+        ...openRow,
+        learnerId: 'teacher-1',
+      });
+
+      await request(app.getHttpServer())
+        .patch('/api/v1/requests/r-1/accept')
+        .send({})
+        .expect(403);
     });
 
     it('PATCH accept forbids teachers without the subject', async () => {
