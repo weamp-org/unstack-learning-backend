@@ -279,14 +279,6 @@ export class HelpRequestsService {
       include: QUEUE_INCLUDE,
       orderBy: { createdAt: 'asc' },
     });
-    // Opportunistic fallback for the availability filter: any stale OPEN
-    // request re-notifies the teachers suppression skipped. Runs off the
-    // read until a real cron exists; failures must not break the queue.
-    try {
-      await this.notificationsService.escalateStaleRequests();
-    } catch {
-      // Escalation retries on the next queue read; ignore here.
-    }
     // `hasTeacher` answers "can anyone act on this?" — a request in a subject
     // with no teachers is visible to admins only, and is the one most likely
     // to go unanswered. The raw count stays server-side.

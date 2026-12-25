@@ -139,6 +139,14 @@ GET /api/v1
 
 Returns `200 OK` with `{ "status": "ok", "service": "unstack-learning-backend" }`. Use this as your Render health check path (`/api/v1`).
 
+## Scheduled escalation
+
+Stale open requests are escalated by an in-process timer (`EscalationScheduler`,
+every 5 minutes). It relies on the Render free instance staying awake, which an
+external uptime monitor pinging the health check every few minutes provides.
+Removing that monitor would silently pause escalation while the instance
+sleeps; ticks resume on the next wake.
+
 ---
 
 ## Production checklist

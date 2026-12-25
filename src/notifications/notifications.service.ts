@@ -1,6 +1,7 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 
 import {
+  HelpDecision,
   HelpRequestStatus,
   NotificationType,
 } from '../generated/prisma/enums.js';
@@ -9,8 +10,7 @@ import { PushPayload, PushService } from '../push/push.service.js';
 import { isAvailableNow, overrideCutoff } from './availability.js';
 
 /// A stale OPEN request re-notifies the teachers who were suppressed by the
-/// availability filter. Replaced by a real cron once scheduling exists; until
-/// then it runs opportunistically off the teacher queue read.
+/// availability filter. `EscalationScheduler` runs it on a timer.
 export const ESCALATION_THRESHOLD_MINUTES = 45;
 
 /// Archived rows are a safety net, not a record: purge them on read once they
@@ -445,8 +445,9 @@ export class NotificationsService {
   }
 
   /// Notifies every eligible teacher/admin who still lacks a REQUEST_CREATED
-  /// row for each stale OPEN request, regardless of availability. One row per
-  /// (recipient, request, type) keeps re-runs idempotent.
+  /// row for each stale OPEN request, regardless of availability. Skips the
+  /// learner (no self-notify) and anyone who already declined the request.
+  /// One row per (recipient, request, type) keeps re-runs idempotent.
   async escalateStaleRequests(
     thresholdMinutes: number = ESCALATION_THRESHOLD_MINUTES,
     now: Date = new Date(),
@@ -466,7 +467,7 @@ export class NotificationsService {
 
     const requestIds = stale.map((request) => request.id);
     const subjectIds = [...new Set(stale.map((request) => request.subjectId))];
-    const [teacherLinks, admins, existing] = await Promise.all([
+    const [teacherLinks, admins, existing, declines] = await Promise.all([
       this.prisma.teacherSubject.findMany({
         where: { subjectId: { in: subjectIds } },
         select: { teacherId: true, subjectId: true },
@@ -482,10 +483,22 @@ export class NotificationsService {
         },
         select: { recipientId: true, requestId: true },
       }),
+      // Declining only hides the request from that teacher's queue; it must
+      // also keep escalation from pinging them about a request they passed on.
+      this.prisma.helpRequestDecision.findMany({
+        where: {
+          requestId: { in: requestIds },
+          decision: HelpDecision.DECLINED,
+        },
+        select: { requestId: true, teacherId: true },
+      }),
     ]);
 
     const have = new Set(
       existing.map((row) => `${row.requestId}:${row.recipientId}`),
+    );
+    const declined = new Set(
+      declines.map((row) => `${row.requestId}:${row.teacherId}`),
     );
     const teachersBySubject = new Map<string, string[]>();
     for (const link of teacherLinks) {
@@ -510,6 +523,8 @@ export class NotificationsService {
         ]),
       ];
       for (const recipientId of candidates) {
+        if (recipientId === request.learnerId) continue;
+        if (declined.has(`${request.id}:${recipientId}`)) continue;
         if (!have.has(`${request.id}:${recipientId}`)) {
           data.push({
             recipientId,

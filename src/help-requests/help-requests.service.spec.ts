@@ -131,7 +131,6 @@ const mockNotificationsService = {
   notifySessionUpdated: jest.fn(),
   notifyFeedbackCreated: jest.fn(),
   notifyMessageCreated: jest.fn(),
-  escalateStaleRequests: jest.fn(),
 };
 
 describe('HelpRequestsService', () => {

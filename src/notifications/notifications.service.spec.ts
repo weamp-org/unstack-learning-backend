@@ -38,6 +38,9 @@ const mockPrismaService = {
     findMany: jest.fn(),
     findUnique: jest.fn(),
   },
+  helpRequestDecision: {
+    findMany: jest.fn(),
+  },
 };
 
 const mockPushService = {
@@ -50,6 +53,7 @@ describe('NotificationsService', () => {
 
   beforeEach(async () => {
     jest.clearAllMocks();
+    mockPrismaService.helpRequestDecision.findMany.mockResolvedValue([]);
     mockPushService.sendToUser.mockResolvedValue({
       sent: 1,
       pruned: 0,
@@ -911,6 +915,89 @@ describe('NotificationsService', () => {
         tag: 'request-r-1',
         vibrate: [150, 75, 150],
         silent: true,
+      });
+    });
+
+    it('skips teachers who already declined the request', async () => {
+      const now = new Date('2026-10-18T12:00:00.000Z');
+      prisma.helpRequest.findMany.mockResolvedValue([
+        {
+          id: 'r-1',
+          subjectId: 's-1',
+          learnerId: 'learner-1',
+          topic: 'Mitosis',
+          subject: { name: 'Biology' },
+        },
+      ]);
+      prisma.teacherSubject.findMany.mockResolvedValue([
+        { teacherId: 't-1', subjectId: 's-1' },
+        { teacherId: 't-2', subjectId: 's-1' },
+      ]);
+      prisma.user.findMany.mockResolvedValue([]);
+      prisma.notification.findMany.mockResolvedValue([]);
+      prisma.helpRequestDecision.findMany.mockResolvedValue([
+        { requestId: 'r-1', teacherId: 't-1' },
+      ]);
+      prisma.notification.createMany.mockResolvedValue({ count: 1 });
+
+      await expect(service.escalateStaleRequests(45, now)).resolves.toEqual({
+        escalated: 1,
+      });
+      expect(prisma.helpRequestDecision.findMany).toHaveBeenCalledWith({
+        where: { requestId: { in: ['r-1'] }, decision: 'DECLINED' },
+        select: { requestId: true, teacherId: true },
+      });
+      expect(prisma.notification.createMany).toHaveBeenCalledWith({
+        data: [
+          {
+            recipientId: 't-2',
+            type: 'REQUEST_CREATED',
+            requestId: 'r-1',
+            actorId: 'learner-1',
+          },
+        ],
+        skipDuplicates: true,
+      });
+      expect(mockPushService.sendToUser).toHaveBeenCalledTimes(1);
+      expect(mockPushService.sendToUser).toHaveBeenCalledWith(
+        't-2',
+        expect.any(Object),
+      );
+    });
+
+    it('never notifies the learner about their own request', async () => {
+      const now = new Date('2026-10-18T12:00:00.000Z');
+      prisma.helpRequest.findMany.mockResolvedValue([
+        {
+          id: 'r-1',
+          subjectId: 's-1',
+          learnerId: 'admin-1',
+          topic: 'Mitosis',
+          subject: { name: 'Biology' },
+        },
+      ]);
+      prisma.teacherSubject.findMany.mockResolvedValue([
+        { teacherId: 't-1', subjectId: 's-1' },
+      ]);
+      // The learner is also an admin, so escalation's admin fan-out would
+      // otherwise include them.
+      prisma.user.findMany.mockResolvedValue([{ id: 'admin-1' }]);
+      prisma.notification.findMany.mockResolvedValue([]);
+      prisma.notification.createMany.mockResolvedValue({ count: 1 });
+
+      await expect(service.escalateStaleRequests(45, now)).resolves.toEqual({
+        escalated: 1,
+      });
+      expect(prisma.notification.createMany).toHaveBeenCalledWith({
+        data: [
+          {
+            recipientId: 't-1',
+            type: 'REQUEST_CREATED',
+            requestId: 'r-1',
+            actorId: 'admin-1',
+          },
+        ],
+        skipDuplicates: true,
       });
     });
   });

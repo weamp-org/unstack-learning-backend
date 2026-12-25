@@ -96,7 +96,7 @@ export class NotificationsController {
     return this.notificationsService.deleteOne(clerkId, id);
   }
 
-  // Manual trigger for the stale-request fallback until a real cron exists.
+  // Manual trigger alongside the in-process scheduler.
   @Roles(UserRole.ADMIN)
   @Post('escalate')
   escalate() {
