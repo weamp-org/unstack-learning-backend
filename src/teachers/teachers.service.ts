@@ -46,7 +46,7 @@ export class TeachersService {
     });
   }
 
-  async addMyAvailability(clerkId: string, dto: CreateAvailabilityDto) {
+  private validateAvailabilityWindow(dto: CreateAvailabilityDto) {
     const { weekday, startTime, endTime } = dto;
     const timezone = dto.timezone ?? 'Africa/Accra';
 
@@ -69,12 +69,20 @@ export class TeachersService {
     } catch {
       throw new BadRequestException(`Unknown timezone: ${timezone}`);
     }
+    return { weekday, startTime, endTime, timezone };
+  }
+
+  async addMyAvailability(clerkId: string, dto: CreateAvailabilityDto) {
+    const window = this.validateAvailabilityWindow(dto);
+    const { weekday, startTime, endTime } = window;
 
     const existing = await this.prisma.teacherAvailability.findMany({
       where: { teacherId: clerkId, weekday },
     });
     const clash = existing.find(
-      (window) => window.startTime < endTime && startTime < window.endTime,
+      (existingWindow) =>
+        existingWindow.startTime < endTime &&
+        startTime < existingWindow.endTime,
     );
     if (clash) {
       throw new ConflictException(
@@ -83,7 +91,52 @@ export class TeachersService {
     }
 
     return this.prisma.teacherAvailability.create({
-      data: { teacherId: clerkId, weekday, startTime, endTime, timezone },
+      data: { teacherId: clerkId, ...window },
+    });
+  }
+
+  /// Atomically replaces the whole weekly schedule. All windows are validated
+  /// against each other before anything is deleted, so a rejected save (bad
+  /// time or overlap) leaves the existing schedule intact.
+  async replaceMyAvailability(
+    clerkId: string,
+    windows: CreateAvailabilityDto[],
+  ) {
+    const normalized = windows.map((dto) =>
+      this.validateAvailabilityWindow(dto),
+    );
+    const byDay = new Map<number, typeof normalized>();
+    for (const window of normalized) {
+      const list = byDay.get(window.weekday) ?? [];
+      list.push(window);
+      byDay.set(window.weekday, list);
+    }
+    for (const list of byDay.values()) {
+      list.sort((a, b) => a.startTime.localeCompare(b.startTime));
+      for (let i = 1; i < list.length; i += 1) {
+        const previous = list[i - 1];
+        const current = list[i];
+        if (current.startTime < previous.endTime) {
+          throw new ConflictException(
+            `Overlaps with window ${previous.startTime}–${previous.endTime}`,
+          );
+        }
+      }
+    }
+
+    return this.prisma.$transaction(async (tx) => {
+      await tx.teacherAvailability.deleteMany({
+        where: { teacherId: clerkId },
+      });
+      for (const window of normalized) {
+        await tx.teacherAvailability.create({
+          data: { teacherId: clerkId, ...window },
+        });
+      }
+      return tx.teacherAvailability.findMany({
+        where: { teacherId: clerkId },
+        orderBy: [{ weekday: 'asc' }, { startTime: 'asc' }],
+      });
     });
   }
 

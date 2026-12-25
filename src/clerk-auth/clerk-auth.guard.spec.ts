@@ -4,6 +4,7 @@ import { Reflector } from '@nestjs/core';
 
 import { CLERK_PROFILE_SYNC_TTL_MS, ClerkAuthGuard } from './clerk-auth.guard';
 import { PrismaService } from '../prisma/prisma.service';
+import { UserDeletionService } from '../users/user-deletion.service';
 
 jest.mock('@clerk/express', () => ({
   getAuth: jest.fn(),
@@ -22,7 +23,7 @@ describe('ClerkAuthGuard', () => {
   let userFindUnique: jest.Mock;
   let userUpsert: jest.Mock;
   let userUpdate: jest.Mock;
-  let userDeleteMany: jest.Mock;
+  let deleteUser: jest.Mock;
 
   const createExecutionContext = (request: unknown): ExecutionContext =>
     ({
@@ -40,7 +41,7 @@ describe('ClerkAuthGuard', () => {
     userFindUnique = jest.fn();
     userUpsert = jest.fn();
     userUpdate = jest.fn();
-    userDeleteMany = jest.fn();
+    deleteUser = jest.fn();
     mockReflector = { getAllAndOverride: jest.fn().mockReturnValue(false) };
 
     guard = new ClerkAuthGuard(
@@ -49,10 +50,10 @@ describe('ClerkAuthGuard', () => {
           findUnique: userFindUnique,
           upsert: userUpsert,
           update: userUpdate,
-          deleteMany: userDeleteMany,
         },
       } as unknown as PrismaService,
       mockReflector as unknown as Reflector,
+      { deleteUser } as unknown as UserDeletionService,
     );
 
     jest.spyOn(guard['logger'], 'warn').mockImplementation(() => {});
@@ -185,9 +186,7 @@ describe('ClerkAuthGuard', () => {
     await expect(guard.canActivate(context)).rejects.toThrow(
       UnauthorizedException,
     );
-    expect(userDeleteMany).toHaveBeenCalledWith({
-      where: { id: 'user_123' },
-    });
+    expect(deleteUser).toHaveBeenCalledWith('user_123');
   });
 
   it('allows the request with stale data when Clerk refresh fails transiently', async () => {
@@ -203,7 +202,7 @@ describe('ClerkAuthGuard', () => {
 
     expect(result).toBe(true);
     expect(userUpdate).not.toHaveBeenCalled();
-    expect(userDeleteMany).not.toHaveBeenCalled();
+    expect(deleteUser).not.toHaveBeenCalled();
   });
 
   it('keeps existing data and throttles next refresh when Clerk user has no email', async () => {

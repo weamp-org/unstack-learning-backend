@@ -14,21 +14,34 @@ describe('UsersService', () => {
       findUnique: jest.Mock;
       findMany: jest.Mock;
     };
+    teacherSubject: {
+      deleteMany: jest.Mock;
+    };
+    $transaction: jest.Mock;
   };
 
   beforeEach(async () => {
+    const mock = {
+      user: {
+        update: jest.fn(),
+        findUnique: jest.fn(),
+        findMany: jest.fn(),
+      },
+      teacherSubject: {
+        deleteMany: jest.fn(),
+      },
+      $transaction: jest.fn(),
+    };
+    mock.$transaction.mockImplementation(
+      (callback: (tx: typeof mock) => unknown) => callback(mock),
+    );
+
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         UsersService,
         {
           provide: PrismaService,
-          useValue: {
-            user: {
-              update: jest.fn(),
-              findUnique: jest.fn(),
-              findMany: jest.fn(),
-            },
-          },
+          useValue: mock,
         },
       ],
     }).compile();
@@ -200,7 +213,20 @@ describe('UsersService', () => {
         data: { role: UserRole.TEACHER },
         omit: { clerkSyncedAt: true },
       });
+      expect(prisma.teacherSubject.deleteMany).not.toHaveBeenCalled();
       expect(result).toEqual(updated);
+    });
+
+    it('clears teachable subjects when demoted to STUDENT', async () => {
+      const updated = { id: 'clerk_123', role: UserRole.STUDENT };
+      prisma.user.update.mockResolvedValue(updated);
+
+      await expect(
+        service.updateRole('clerk_123', UserRole.STUDENT),
+      ).resolves.toEqual(updated);
+      expect(prisma.teacherSubject.deleteMany).toHaveBeenCalledWith({
+        where: { teacherId: 'clerk_123' },
+      });
     });
   });
 });

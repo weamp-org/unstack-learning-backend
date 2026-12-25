@@ -128,6 +128,19 @@ describe('PushService', () => {
       mockWebpush.sendNotification.mockResolvedValue(undefined);
     });
 
+    it('bounds each send with a timeout and uses an icon that exists', async () => {
+      await service.sendToUser('user-1', { title: 'Hi', body: 'Hello' });
+      const [, body, options] = mockWebpush.sendNotification.mock.calls[0] as [
+        unknown,
+        string,
+        { timeout: number },
+      ];
+      expect((JSON.parse(body) as { icon?: string }).icon).toBe(
+        '/android-chrome-192x192.png',
+      );
+      expect(options).toEqual({ timeout: 5000 });
+    });
+
     it('sends to every subscription and reports counts', async () => {
       await expect(
         service.sendToUser('user-1', { title: 'Hi', body: 'Hello' }),

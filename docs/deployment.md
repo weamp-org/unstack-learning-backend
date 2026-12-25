@@ -49,8 +49,10 @@ read through short-lived presigned GETs, so the bucket is never public:
 - Add a **CORS policy** on the bucket allowing `PUT` from your frontend origin
   (`FRONTEND_BASE_URL`) with the `Content-Type` request header, otherwise
   browser uploads fail at the preflight check.
-- Optionally add a lifecycle rule expiring `staging/` objects after a day as a
-  backstop for abandoned drafts (the app purges them on the next upload).
+- Add a lifecycle rule expiring `staging/` objects after a day as the backstop
+  for abandoned drafts (the app purges `PENDING` drafts on the next upload,
+  but uploads that reached `READY` and were never attached are cleaned up
+  here). This rule is required in production.
 
 ---
 
@@ -182,10 +184,11 @@ sleeps; ticks resume on the next wake.
 ## Production checklist
 
 - [ ] `NODE_ENV=production` set (disables Swagger)
+- [ ] Database is fresh before this first deploy (migrations include a `User.updatedAt NOT NULL` add that fails on a non-empty `User` table)
 - [ ] Pre-deploy runs `pnpm prisma migrate deploy`
 - [ ] Launch subjects seeded (`pnpm prisma db seed`) or created by an admin
 - [ ] `VAPID_*` keys generated and set; `VAPID_PUBLIC_KEY` matches the frontend's `NEXT_PUBLIC_VAPID_PUBLIC_KEY`
-- [ ] R2 credentials, endpoint/account ID, and bucket set; bucket is private with CORS allowing `PUT` from `FRONTEND_BASE_URL`
+- [ ] R2 credentials, endpoint/account ID, and bucket set; bucket is private with CORS allowing `PUT` from `FRONTEND_BASE_URL` and a `staging/` lifecycle expiry rule
 - [ ] Clerk webhook endpoint is configured in Clerk Dashboard
 - [ ] CORS origin (`FRONTEND_BASE_URL`) points to your production frontend
 - [ ] External uptime monitor pings `GET /api/v1` (keeps the free instance awake for escalation)

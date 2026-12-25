@@ -17,6 +17,7 @@ import { RolesGuard } from '../roles/roles.guard.js';
 import { UserClerkId } from '../user-clerk-id/user-clerk-id.decorator.js';
 import { CreateAvailabilityDto } from './dtos/create-availability.dto.js';
 import { CreateAvailabilityOverrideDto } from './dtos/create-availability-override.dto.js';
+import { SetAvailabilityDto } from './dtos/set-availability.dto.js';
 import { SetTeacherSubjectsDto } from './dtos/set-teacher-subjects.dto.js';
 import { TeachersService } from './teachers.service.js';
 
@@ -45,6 +46,15 @@ export class TeachersController {
   getMyAvailability(@UserClerkId() clerkId: string | null) {
     if (clerkId === null) throw new UnauthorizedException();
     return this.teachersService.getMyAvailability(clerkId);
+  }
+
+  @Put('me/availability')
+  replaceMyAvailability(
+    @UserClerkId() clerkId: string | null,
+    @Body() dto: SetAvailabilityDto,
+  ) {
+    if (clerkId === null) throw new UnauthorizedException();
+    return this.teachersService.replaceMyAvailability(clerkId, dto.windows);
   }
 
   @Post('me/availability')

@@ -20,6 +20,11 @@ describe('Teachers (e2e)', () => {
       createMany: jest.fn(),
       findMany: jest.fn().mockResolvedValue(rows),
     },
+    teacherAvailability: {
+      deleteMany: jest.fn(),
+      create: jest.fn(),
+      findMany: jest.fn(),
+    },
   };
 
   const prismaMock = {
@@ -190,6 +195,84 @@ describe('Teachers (e2e)', () => {
         .post('/api/v1/teachers/me/availability')
         .send({ weekday: 1, startTime: '14:00', endTime: '14:00' })
         .expect(400);
+    });
+
+    it('PUT /api/v1/teachers/me/availability replaces the schedule atomically', async () => {
+      const saved = [
+        {
+          id: 'w-1',
+          teacherId: 'teacher-1',
+          weekday: 1,
+          startTime: '14:00',
+          endTime: '18:00',
+          timezone: 'Africa/Accra',
+        },
+      ];
+      txMock.teacherAvailability.deleteMany.mockResolvedValue({ count: 1 });
+      txMock.teacherAvailability.create.mockResolvedValue(saved[0]);
+      txMock.teacherAvailability.findMany.mockResolvedValue(saved);
+
+      await request(app.getHttpServer())
+        .put('/api/v1/teachers/me/availability')
+        .send({
+          windows: [{ weekday: 1, startTime: '14:00', endTime: '18:00' }],
+        })
+        .expect(200)
+        .expect(saved);
+      expect(txMock.teacherAvailability.deleteMany).toHaveBeenCalledWith({
+        where: { teacherId: 'teacher-1' },
+      });
+      expect(txMock.teacherAvailability.create).toHaveBeenCalledWith({
+        data: {
+          teacherId: 'teacher-1',
+          weekday: 1,
+          startTime: '14:00',
+          endTime: '18:00',
+          timezone: 'Africa/Accra',
+        },
+      });
+    });
+
+    it('PUT rejects overlapping windows without touching the schedule', async () => {
+      txMock.teacherAvailability.deleteMany.mockClear();
+
+      await request(app.getHttpServer())
+        .put('/api/v1/teachers/me/availability')
+        .send({
+          windows: [
+            { weekday: 1, startTime: '14:00', endTime: '18:00' },
+            { weekday: 1, startTime: '17:00', endTime: '20:00' },
+          ],
+        })
+        .expect(409);
+      expect(txMock.teacherAvailability.deleteMany).not.toHaveBeenCalled();
+    });
+
+    it('PUT rejects an invalid window without touching the schedule', async () => {
+      txMock.teacherAvailability.deleteMany.mockClear();
+
+      await request(app.getHttpServer())
+        .put('/api/v1/teachers/me/availability')
+        .send({
+          windows: [{ weekday: 1, startTime: '18:00', endTime: '14:00' }],
+        })
+        .expect(400);
+      expect(txMock.teacherAvailability.deleteMany).not.toHaveBeenCalled();
+    });
+
+    it('PUT with an empty list clears the schedule', async () => {
+      txMock.teacherAvailability.deleteMany.mockClear();
+      txMock.teacherAvailability.create.mockClear();
+      txMock.teacherAvailability.deleteMany.mockResolvedValue({ count: 2 });
+      txMock.teacherAvailability.findMany.mockResolvedValue([]);
+
+      await request(app.getHttpServer())
+        .put('/api/v1/teachers/me/availability')
+        .send({ windows: [] })
+        .expect(200)
+        .expect([]);
+      expect(txMock.teacherAvailability.deleteMany).toHaveBeenCalled();
+      expect(txMock.teacherAvailability.create).not.toHaveBeenCalled();
     });
 
     it('DELETE /api/v1/teachers/me/availability/:id removes a window', async () => {

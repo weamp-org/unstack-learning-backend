@@ -354,7 +354,9 @@ describe('HelpRequestsService', () => {
 
       await expect(service.findMine('learner-1')).resolves.toEqual(rows);
       expect(prisma.helpRequest.findMany).toHaveBeenCalledWith({
-        where: { learnerId: 'learner-1' },
+        where: {
+          OR: [{ learnerId: 'learner-1' }, { teacherId: 'learner-1' }],
+        },
         include: {
           subject: true,
           links: true,
@@ -406,6 +408,7 @@ describe('HelpRequestsService', () => {
       id: 'r-1',
       learnerId: 'learner-1',
       subjectId: 's-1',
+      status: 'OPEN',
       media: [],
     };
 
@@ -432,12 +435,46 @@ describe('HelpRequestsService', () => {
         teacherId: 'teacher-1',
       });
 
-      await expect(service.findOneFor('teacher-1', 'r-1')).resolves.toEqual(
-        row,
-      );
+      await expect(service.findOneFor('teacher-1', 'r-1')).resolves.toEqual({
+        ...row,
+        session: null,
+        feedback: null,
+      });
       expect(prisma.teacherSubject.findFirst).toHaveBeenCalledWith({
         where: { teacherId: 'teacher-1', subjectId: 's-1' },
       });
+    });
+
+    it('404s for subject teachers once the request is no longer open', async () => {
+      prisma.helpRequest.findUnique.mockResolvedValue({
+        ...row,
+        status: 'ACCEPTED',
+        teacherId: 'teacher-9',
+        session: { sessionUrl: 'https://meet.example.com/private' },
+        feedback: { rating: 5, comment: 'Great session' },
+      });
+      prisma.user.findUnique.mockResolvedValue({ role: 'TEACHER' });
+      prisma.teacherSubject.findFirst.mockResolvedValue({
+        teacherId: 'teacher-2',
+      });
+
+      await expect(service.findOneFor('teacher-2', 'r-1')).rejects.toThrow(
+        'Request r-1 not found',
+      );
+      expect(prisma.teacherSubject.findFirst).not.toHaveBeenCalled();
+    });
+
+    it('404s for non-teachers holding a stale subject link', async () => {
+      prisma.helpRequest.findUnique.mockResolvedValue(row);
+      prisma.user.findUnique.mockResolvedValue({ role: 'STUDENT' });
+      prisma.teacherSubject.findFirst.mockResolvedValue({
+        teacherId: 'demoted-1',
+      });
+
+      await expect(service.findOneFor('demoted-1', 'r-1')).rejects.toThrow(
+        'Request r-1 not found',
+      );
+      expect(prisma.teacherSubject.findFirst).not.toHaveBeenCalled();
     });
 
     it('hides the learner school from other subject teachers', async () => {
@@ -453,6 +490,8 @@ describe('HelpRequestsService', () => {
 
       await expect(service.findOneFor('teacher-2', 'r-1')).resolves.toEqual({
         ...withSchool,
+        session: null,
+        feedback: null,
         learner: { ...withSchool.learner, school: null },
       });
     });

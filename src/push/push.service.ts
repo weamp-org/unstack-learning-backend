@@ -9,6 +9,9 @@ import webpush from 'web-push';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { CreatePushSubscriptionDto } from './dtos/push-subscription.dto.js';
 
+/// Upper bound for one push service request, in milliseconds.
+export const PUSH_SEND_TIMEOUT_MS = 5_000;
+
 export interface PushPayload {
   title: string;
   body: string;
@@ -110,7 +113,7 @@ export class PushService {
       where: { userId },
     });
     const body = JSON.stringify({
-      icon: '/icon-192x192.png',
+      icon: '/android-chrome-192x192.png',
       url: '/notifications',
       ...payload,
     });
@@ -129,6 +132,9 @@ export class PushService {
               },
             },
             body,
+            // Push endpoints occasionally hang; requests await delivery, so
+            // bound each send instead of letting one device stall the caller.
+            { timeout: PUSH_SEND_TIMEOUT_MS },
           );
           sent += 1;
         } catch (error) {

@@ -207,7 +207,11 @@ export class HelpRequestsService {
 
   async findMine(clerkId: string) {
     const requests = await this.prisma.helpRequest.findMany({
-      where: { learnerId: clerkId },
+      // Learners see requests they asked for; teachers see requests assigned
+      // to them so accepted sessions stay discoverable after leaving detail.
+      where: {
+        OR: [{ learnerId: clerkId }, { teacherId: clerkId }],
+      },
       include: REQUEST_INCLUDE,
       orderBy: { createdAt: 'desc' },
     });
@@ -243,16 +247,29 @@ export class HelpRequestsService {
     });
     if (user?.role === UserRole.ADMIN) return this.withSignedMedia(request);
 
+    // Subject teachers may review only OPEN requests. Once accepted or
+    // closed, the session link, feedback and learner context belong to the
+    // learner, the assigned teacher and admins.
+    if (request.status !== HelpRequestStatus.OPEN) {
+      throw new NotFoundException(`Request ${id} not found`);
+    }
+    if (user?.role !== UserRole.TEACHER) {
+      throw new NotFoundException(`Request ${id} not found`);
+    }
+
     const teaches = await this.prisma.teacherSubject.findFirst({
       where: { teacherId: clerkId, subjectId: request.subjectId },
     });
     // 404 rather than 403: learners must not be able to probe whether
     // another learner's request exists.
     if (!teaches) throw new NotFoundException(`Request ${id} not found`);
-    // Other subject teachers reviewing an open request get no learner school:
-    // that context is for the teacher who actually takes the request.
+    // Other subject teachers reviewing an open request get no learner school
+    // or session/feedback payload: that context is for the teacher who
+    // actually takes the request.
     return this.withSignedMedia({
       ...request,
+      session: null,
+      feedback: null,
       learner: request.learner
         ? { ...request.learner, school: null }
         : request.learner,
@@ -567,8 +584,10 @@ export class HelpRequestsService {
       throw new NotFoundException(`Request ${id} has no session yet`);
     }
 
-    let scheduledAt: Date | undefined;
-    if (dto.scheduledAt !== undefined) {
+    let scheduledAt: Date | null | undefined;
+    if (dto.scheduledAt === null) {
+      scheduledAt = null;
+    } else if (dto.scheduledAt !== undefined) {
       scheduledAt = new Date(dto.scheduledAt);
       if (Number.isNaN(scheduledAt.getTime())) {
         throw new BadRequestException('scheduledAt must be a valid datetime');
@@ -578,9 +597,14 @@ export class HelpRequestsService {
       }
     }
 
+    const sessionUrl = dto.sessionUrl === null ? null : dto.sessionUrl;
+
     await this.prisma.helpSession.update({
       where: { requestId: id },
-      data: { sessionUrl: dto.sessionUrl, scheduledAt },
+      data: {
+        ...(sessionUrl !== undefined ? { sessionUrl } : {}),
+        ...(scheduledAt !== undefined ? { scheduledAt } : {}),
+      },
     });
     const updated = await this.prisma.helpRequest.findUnique({
       where: { id },

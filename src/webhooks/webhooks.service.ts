@@ -8,6 +8,17 @@ import {
   resolveClerkProfile,
 } from '../clerk-auth/clerk-profile';
 import { PrismaService } from '../prisma/prisma.service';
+import { UserDeletionService } from '../users/user-deletion.service';
+
+/// `@clerk/express`'s verifyWebhook serializes `req.body`, which Express has
+/// already parsed and reformatted — so a signed payload whose bytes differ
+/// from `JSON.stringify(JSON.parse(...))` would fail verification. Swap in
+/// the untouched raw buffer while keeping the rest of the request.
+function requestWithRawBody(req: Request): Request {
+  const rawBody = (req as Request & { rawBody?: Buffer }).rawBody;
+  if (!rawBody || !Buffer.isBuffer(rawBody)) return req;
+  return Object.assign(Object.create(req) as Request, { body: rawBody });
+}
 
 const supportedClerkEvents = {
   userCreated: 'user.created',
@@ -19,7 +30,10 @@ const supportedClerkEvents = {
 export class WebhooksService {
   private logger = new Logger(WebhooksService.name);
 
-  constructor(private readonly prismaService: PrismaService) {}
+  constructor(
+    private readonly prismaService: PrismaService,
+    private readonly userDeletion: UserDeletionService,
+  ) {}
 
   private async upsertClerkUser(userClerkId: string) {
     const clerkUser = await clerkClient.users.getUser(userClerkId);
@@ -54,13 +68,11 @@ export class WebhooksService {
   }
 
   private async handleUserDeleted(userClerkId: string) {
-    // deleteMany is idempotent: Clerk retries failed deliveries, and a repeat
-    // user.deleted must not fail with P2025.
-    const { count } = await this.prismaService.user.deleteMany({
-      where: { id: userClerkId },
-    });
+    // Idempotent: Clerk retries failed deliveries, and a repeat user.deleted
+    // must not fail with P2025.
+    const { deleted } = await this.userDeletion.deleteUser(userClerkId);
 
-    if (count === 0) {
+    if (!deleted) {
       this.logger.warn(
         `User with id "${userClerkId}" not found. Skipping user.deleted event.`,
       );
@@ -74,7 +86,7 @@ export class WebhooksService {
     let event: Awaited<ReturnType<typeof verifyWebhook>>;
 
     try {
-      event = await verifyWebhook(req);
+      event = await verifyWebhook(requestWithRawBody(req));
     } catch (error) {
       this.logger.warn(
         `Webhook verification failed: ${(error as Error).message}`,

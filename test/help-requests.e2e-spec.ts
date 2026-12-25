@@ -191,7 +191,7 @@ describe('HelpRequests (e2e)', () => {
         .expect(400);
     });
 
-    it('GET /api/v1/requests/me returns only the caller requests', async () => {
+    it('GET /api/v1/requests/me returns learner and assigned-teacher requests', async () => {
       prismaMock.helpRequest.findMany.mockResolvedValue([row]);
 
       await request(app.getHttpServer())
@@ -199,7 +199,11 @@ describe('HelpRequests (e2e)', () => {
         .expect(200)
         .expect([row]);
       expect(prismaMock.helpRequest.findMany).toHaveBeenLastCalledWith(
-        expect.objectContaining({ where: { learnerId: 'learner-1' } }),
+        expect.objectContaining({
+          where: {
+            OR: [{ learnerId: 'learner-1' }, { teacherId: 'learner-1' }],
+          },
+        }),
       );
     });
 
@@ -256,6 +260,23 @@ describe('HelpRequests (e2e)', () => {
 
     afterEach(async () => {
       await app.close();
+    });
+
+    it('GET /api/v1/requests/:id 404s for accepted requests not assigned to the caller', async () => {
+      prismaMock.helpRequest.findUnique.mockResolvedValue({
+        ...row,
+        status: 'ACCEPTED',
+        teacherId: 'teacher-9',
+        session: { sessionUrl: 'https://meet.example.com/private' },
+      });
+      prismaMock.teacherSubject.findFirst.mockResolvedValue({
+        teacherId: 'teacher-1',
+      });
+
+      await request(app.getHttpServer())
+        .get('/api/v1/requests/r-1')
+        .expect(404);
+      expect(prismaMock.teacherSubject.findFirst).not.toHaveBeenCalled();
     });
 
     it('GET /api/v1/requests/queue returns matching requests', async () => {
@@ -415,8 +436,21 @@ describe('HelpRequests (e2e)', () => {
         where: { requestId: 'r-1' },
         data: {
           sessionUrl: 'https://meet.google.com/abc',
-          scheduledAt: undefined,
         },
+      });
+    });
+
+    it('PATCH /api/v1/requests/:id/session clears the link and time with null', async () => {
+      prismaMock.helpRequest.findUnique.mockResolvedValue(acceptedRow);
+      prismaMock.helpSession.update.mockResolvedValue({});
+
+      await request(app.getHttpServer())
+        .patch('/api/v1/requests/r-1/session')
+        .send({ sessionUrl: null, scheduledAt: null })
+        .expect(200);
+      expect(prismaMock.helpSession.update).toHaveBeenCalledWith({
+        where: { requestId: 'r-1' },
+        data: { sessionUrl: null, scheduledAt: null },
       });
     });
 

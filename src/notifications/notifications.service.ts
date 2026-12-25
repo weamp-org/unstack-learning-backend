@@ -177,22 +177,29 @@ export class NotificationsService {
     actorId: string,
     now: Date = new Date(),
   ): Promise<{ notified: string[]; suppressed: string[] }> {
-    const [teacherLinks, admins] = await Promise.all([
+    const [teacherLinks, admins, declines] = await Promise.all([
       this.prisma.teacherSubject.findMany({
-        where: { subjectId },
+        // Links are cleared on demotion, but filter by current role too so a
+        // stale row can never route learner details to a non-teacher.
+        where: { subjectId, teacher: { role: 'TEACHER' } },
         select: { teacherId: true },
       }),
       this.prisma.user.findMany({
         where: { role: 'ADMIN' },
         select: { id: true },
       }),
+      this.prisma.helpRequestDecision.findMany({
+        where: { requestId, decision: HelpDecision.DECLINED },
+        select: { teacherId: true },
+      }),
     ]);
+    const declinedIds = new Set(declines.map((row) => row.teacherId));
     const recipientIds = [
       ...new Set([
         ...teacherLinks.map((link) => link.teacherId),
         ...admins.map((admin) => admin.id),
       ]),
-    ].filter((id) => id !== actorId);
+    ].filter((id) => id !== actorId && !declinedIds.has(id));
     if (recipientIds.length === 0) return { notified: [], suppressed: [] };
 
     const [windows, assigned] = await Promise.all([
@@ -469,7 +476,10 @@ export class NotificationsService {
     const subjectIds = [...new Set(stale.map((request) => request.subjectId))];
     const [teacherLinks, admins, existing, declines] = await Promise.all([
       this.prisma.teacherSubject.findMany({
-        where: { subjectId: { in: subjectIds } },
+        where: {
+          subjectId: { in: subjectIds },
+          teacher: { role: 'TEACHER' },
+        },
         select: { teacherId: true, subjectId: true },
       }),
       this.prisma.user.findMany({

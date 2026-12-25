@@ -20,10 +20,18 @@ export class UsersService {
 
   async updateRole(id: string, role: UserRole) {
     // A missing user raises P2025, translated to 404 by GlobalExceptionFilter.
-    return this.prisma.user.update({
-      where: { id },
-      data: { role },
-      omit: { clerkSyncedAt: true },
+    return this.prisma.$transaction(async (tx) => {
+      const user = await tx.user.update({
+        where: { id },
+        data: { role },
+        omit: { clerkSyncedAt: true },
+      });
+      // A demoted teacher must lose their subject links: those drive request
+      // notifications and the open-request review fallback.
+      if (role === UserRole.STUDENT) {
+        await tx.teacherSubject.deleteMany({ where: { teacherId: id } });
+      }
+      return user;
     });
   }
 

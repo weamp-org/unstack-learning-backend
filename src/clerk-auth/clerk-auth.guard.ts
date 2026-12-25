@@ -11,6 +11,7 @@ import { Reflector } from '@nestjs/core';
 
 import { PrismaService } from '../prisma/prisma.service';
 import { IS_PUBLIC_KEY } from '../public/public.decorator';
+import { UserDeletionService } from '../users/user-deletion.service';
 import { MissingEmailError, resolveClerkProfile } from './clerk-profile';
 
 export const CLERK_PROFILE_SYNC_TTL_MS = 60 * 60 * 1000;
@@ -31,6 +32,7 @@ export class ClerkAuthGuard implements CanActivate {
   constructor(
     private readonly prismaService: PrismaService,
     private readonly reflector: Reflector,
+    private readonly userDeletion: UserDeletionService,
   ) {}
 
   async canActivate(context: ExecutionContext) {
@@ -90,7 +92,7 @@ export class ClerkAuthGuard implements CanActivate {
     } catch (error) {
       if (isNotFoundError(error)) {
         // The Clerk user was deleted while the user.deleted webhook was missed.
-        await this.prismaService.user.deleteMany({ where: { id: clerkId } });
+        await this.userDeletion.deleteUser(clerkId);
         throw new UnauthorizedException();
       }
 

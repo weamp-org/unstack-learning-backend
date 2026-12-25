@@ -5,6 +5,7 @@ import { verifyWebhook } from '@clerk/express/webhooks';
 
 import { WebhooksService } from './webhooks.service';
 import { PrismaService } from '../prisma/prisma.service';
+import { UserDeletionService } from '../users/user-deletion.service';
 
 jest.mock('@clerk/express', () => ({
   clerkClient: {
@@ -36,7 +37,7 @@ describe('WebhooksService', () => {
     };
   };
   let mockUserUpsert: jest.Mock;
-  let mockUserDeleteMany: jest.Mock;
+  let mockDeleteUser: jest.Mock;
 
   const mockClerkUser = {
     fullName: 'John Doe',
@@ -47,6 +48,7 @@ describe('WebhooksService', () => {
   const mockReq = () => ({}) as Request;
 
   beforeEach(async () => {
+    mockDeleteUser = jest.fn();
     const module = await Test.createTestingModule({
       providers: [
         WebhooksService,
@@ -59,13 +61,16 @@ describe('WebhooksService', () => {
             },
           },
         },
+        {
+          provide: UserDeletionService,
+          useValue: { deleteUser: mockDeleteUser },
+        },
       ],
     }).compile();
 
     service = module.get(WebhooksService);
     prismaService = module.get(PrismaService);
     mockUserUpsert = prismaService.user.upsert;
-    mockUserDeleteMany = prismaService.user.deleteMany;
 
     jest.spyOn(service['logger'], 'log').mockImplementation(() => {});
     jest.spyOn(service['logger'], 'warn').mockImplementation(() => {});
@@ -154,13 +159,11 @@ describe('WebhooksService', () => {
           type: 'user.deleted',
           data: { id: 'clerk_123' },
         });
-        mockUserDeleteMany.mockResolvedValue({ count: 1 });
+        mockDeleteUser.mockResolvedValue({ deleted: true });
 
         await service.handleClerkWebhook(req, res);
 
-        expect(mockUserDeleteMany).toHaveBeenCalledWith({
-          where: { id: 'clerk_123' },
-        });
+        expect(mockDeleteUser).toHaveBeenCalledWith('clerk_123');
         expect(sendStatus).toHaveBeenCalledWith(204);
       });
 
@@ -172,13 +175,38 @@ describe('WebhooksService', () => {
           type: 'user.deleted',
           data: { id: 'clerk_123' },
         });
-        mockUserDeleteMany.mockResolvedValue({ count: 0 });
+        mockDeleteUser.mockResolvedValue({ deleted: false });
 
         await service.handleClerkWebhook(req, res);
 
-        expect(mockUserDeleteMany).toHaveBeenCalledWith({
-          where: { id: 'clerk_123' },
+        expect(mockDeleteUser).toHaveBeenCalledWith('clerk_123');
+        expect(sendStatus).toHaveBeenCalledWith(204);
+      });
+    });
+
+    describe('raw body verification', () => {
+      it('verifies against the untouched raw body, not the parsed object', async () => {
+        const rawBody = Buffer.from(
+          '{ "type": "unknown.event", "data": {"id":"clerk_123"} }',
+        );
+        const req = {
+          body: { type: 'unknown.event', data: { id: 'clerk_123' } },
+          rawBody,
+        } as unknown as Request;
+        const { res, sendStatus } = createMockResponse();
+        mockVerifyWebhook.mockResolvedValue({
+          type: 'unknown.event',
+          data: { id: 'clerk_123' },
         });
+
+        await service.handleClerkWebhook(req, res);
+
+        const passed = (
+          mockVerifyWebhook.mock.calls as unknown[][]
+        )[0]?.[0] as {
+          body?: unknown;
+        };
+        expect(passed.body).toBe(rawBody);
         expect(sendStatus).toHaveBeenCalledWith(204);
       });
     });

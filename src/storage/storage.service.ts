@@ -117,7 +117,8 @@ export class StorageService {
   }
 
   /// Best-effort bulk cleanup: a failed delete must never break a user action,
-  /// and the bucket's lifecycle rule is the backstop.
+  /// and the bucket's lifecycle rule is the backstop. (The production deploy
+  /// checklist requires that staging/ lifecycle rule.)
   async removeMany(keys: string[]): Promise<void> {
     await Promise.all(
       keys.map(async (key) => {

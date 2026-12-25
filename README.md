@@ -236,7 +236,7 @@ All endpoints are prefixed with `/api/v1`.
 | -------- | -------------------------------- | ----------------------------------------------- | ------------------------------------------------------------------------------------------- |
 | `GET`    | `/`                              | Public                                          | Health check (`{ status }`)                                                                 |
 | `POST`   | `/requests`                      | Any signed-in user                              | Learner creates a help request (subject must be active)                                     |
-| `GET`    | `/requests/me`                   | Any signed-in user                              | List my requests (newest first, with teacher/session/feedback)                              |
+| `GET`    | `/requests/me`                   | Any signed-in user                              | Requests I asked for or was assigned as teacher (newest first, with session/feedback)       |
 | `GET`    | `/requests/queue`                | Teacher, Admin                                  | Open requests in my subjects, oldest first (stale escalation runs here until a cron exists) |
 | `GET`    | `/requests/:id`                  | Owner, assigned teacher, subject teacher, Admin | Scoped read (404 to hide existence)                                                         |
 | `PATCH`  | `/requests/:id`                  | Owner, `OPEN` only                              | Edit topic/details/links (links replace all; subject frozen)                                |
@@ -254,6 +254,7 @@ All endpoints are prefixed with `/api/v1`.
 | `GET`    | `/teachers/me/subjects`          | Teacher, Admin                                  | My teachable subjects                                                                       |
 | `PUT`    | `/teachers/me/subjects`          | Teacher, Admin                                  | Replace teachable subjects                                                                  |
 | `GET`    | `/teachers/me/availability`      | Teacher, Admin                                  | Weekly windows                                                                              |
+| `PUT`    | `/teachers/me/availability`      | Teacher, Admin                                  | Atomically replace the whole weekly schedule (validated before any delete)                  |
 | `POST`   | `/teachers/me/availability`      | Teacher, Admin                                  | Add a window (no overlap / overnight)                                                       |
 | `DELETE` | `/teachers/me/availability/:id`  | Teacher, Admin                                  | Remove a window                                                                             |
 | `GET`    | `/teachers/me/overrides`         | Teacher, Admin                                  | One-off exceptions (today + future)                                                         |
