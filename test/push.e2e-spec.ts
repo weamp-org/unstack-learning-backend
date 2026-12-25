@@ -57,7 +57,10 @@ describe('Push (e2e)', () => {
 
     beforeEach(async () => {
       jest.clearAllMocks();
-      prismaMock.user.findUnique.mockResolvedValue({ role: 'STUDENT' });
+      prismaMock.user.findUnique.mockResolvedValue({
+        role: 'STUDENT',
+        clerkSyncedAt: new Date(),
+      });
       mockWebpush.sendNotification.mockResolvedValue(undefined);
       app = await appFor({ authUserId: 'user-1' });
     });

@@ -2,7 +2,7 @@ import { getAuth, clerkClient } from '@clerk/express';
 import { ExecutionContext, UnauthorizedException } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 
-import { ClerkAuthGuard } from './clerk-auth.guard';
+import { CLERK_PROFILE_SYNC_TTL_MS, ClerkAuthGuard } from './clerk-auth.guard';
 import { PrismaService } from '../prisma/prisma.service';
 
 jest.mock('@clerk/express', () => ({
@@ -21,6 +21,8 @@ describe('ClerkAuthGuard', () => {
   let mockReflector: { getAllAndOverride: jest.Mock };
   let userFindUnique: jest.Mock;
   let userUpsert: jest.Mock;
+  let userUpdate: jest.Mock;
+  let userDeleteMany: jest.Mock;
 
   const createExecutionContext = (request: unknown): ExecutionContext =>
     ({
@@ -31,24 +33,39 @@ describe('ClerkAuthGuard', () => {
       getClass: () => ({}),
     }) as ExecutionContext;
 
+  const staleSyncTime = () =>
+    new Date(Date.now() - CLERK_PROFILE_SYNC_TTL_MS - 1000);
+
   beforeEach(() => {
     userFindUnique = jest.fn();
     userUpsert = jest.fn();
+    userUpdate = jest.fn();
+    userDeleteMany = jest.fn();
     mockReflector = { getAllAndOverride: jest.fn().mockReturnValue(false) };
 
     guard = new ClerkAuthGuard(
       {
-        user: { findUnique: userFindUnique, upsert: userUpsert },
+        user: {
+          findUnique: userFindUnique,
+          upsert: userUpsert,
+          update: userUpdate,
+          deleteMany: userDeleteMany,
+        },
       } as unknown as PrismaService,
       mockReflector as unknown as Reflector,
     );
 
+    jest.spyOn(guard['logger'], 'warn').mockImplementation(() => {});
+
     jest.clearAllMocks();
   });
 
-  it('should allow request when userId exists and user already in db', async () => {
+  it('should allow request when userId exists and user is fresh in db', async () => {
     (getAuth as jest.Mock).mockReturnValue({ userId: 'user_123' });
-    userFindUnique.mockResolvedValue({ id: 'user_123' });
+    userFindUnique.mockResolvedValue({
+      id: 'user_123',
+      clerkSyncedAt: new Date(),
+    });
     const request = {};
     const context = createExecutionContext(request);
 
@@ -58,7 +75,7 @@ describe('ClerkAuthGuard', () => {
     expect(getAuth).toHaveBeenCalledWith(request);
     expect(userFindUnique).toHaveBeenCalledWith({
       where: { id: 'user_123' },
-      select: { id: true },
+      select: { id: true, clerkSyncedAt: true },
     });
     expect(mockGetUser).not.toHaveBeenCalled();
   });
@@ -89,7 +106,125 @@ describe('ClerkAuthGuard', () => {
         name: 'John Doe',
         email: 'john@example.com',
         imageUrl: 'https://img.clerk.com/john-doe',
+        clerkSyncedAt: expect.any(Date) as Date,
       },
+    });
+  });
+
+  it('refreshes a stale user from Clerk and allows the request', async () => {
+    const mockClerkUser = {
+      fullName: 'John Updated',
+      primaryEmailAddress: { emailAddress: 'john+new@example.com' },
+      emailAddresses: [{ emailAddress: 'john+new@example.com' }],
+      imageUrl: 'https://img.clerk.com/john-new',
+    };
+
+    (getAuth as jest.Mock).mockReturnValue({ userId: 'user_123' });
+    userFindUnique.mockResolvedValue({
+      id: 'user_123',
+      clerkSyncedAt: staleSyncTime(),
+    });
+    mockGetUser.mockResolvedValue(mockClerkUser);
+    const context = createExecutionContext({});
+
+    const result = await guard.canActivate(context);
+
+    expect(result).toBe(true);
+    expect(mockGetUser).toHaveBeenCalledWith('user_123');
+    expect(userUpdate).toHaveBeenCalledWith({
+      where: { id: 'user_123' },
+      data: {
+        name: 'John Updated',
+        email: 'john+new@example.com',
+        imageUrl: 'https://img.clerk.com/john-new',
+        clerkSyncedAt: expect.any(Date) as Date,
+      },
+    });
+  });
+
+  it('treats legacy users with no sync timestamp as stale', async () => {
+    const mockClerkUser = {
+      fullName: 'Legacy User',
+      emailAddresses: [{ emailAddress: 'legacy@example.com' }],
+      imageUrl: null,
+    };
+
+    (getAuth as jest.Mock).mockReturnValue({ userId: 'user_123' });
+    userFindUnique.mockResolvedValue({
+      id: 'user_123',
+      clerkSyncedAt: null,
+    });
+    mockGetUser.mockResolvedValue(mockClerkUser);
+    const context = createExecutionContext({});
+
+    const result = await guard.canActivate(context);
+
+    expect(result).toBe(true);
+    expect(userUpdate).toHaveBeenCalledWith({
+      where: { id: 'user_123' },
+      data: {
+        name: 'Legacy User',
+        email: 'legacy@example.com',
+        imageUrl: null,
+        clerkSyncedAt: expect.any(Date) as Date,
+      },
+    });
+  });
+
+  it('deletes the local row and denies when Clerk reports the user deleted', async () => {
+    (getAuth as jest.Mock).mockReturnValue({ userId: 'user_123' });
+    userFindUnique.mockResolvedValue({
+      id: 'user_123',
+      clerkSyncedAt: staleSyncTime(),
+    });
+    mockGetUser.mockRejectedValue(
+      Object.assign(new Error('Not found'), { status: 404 }),
+    );
+    const context = createExecutionContext({});
+
+    await expect(guard.canActivate(context)).rejects.toThrow(
+      UnauthorizedException,
+    );
+    expect(userDeleteMany).toHaveBeenCalledWith({
+      where: { id: 'user_123' },
+    });
+  });
+
+  it('allows the request with stale data when Clerk refresh fails transiently', async () => {
+    (getAuth as jest.Mock).mockReturnValue({ userId: 'user_123' });
+    userFindUnique.mockResolvedValue({
+      id: 'user_123',
+      clerkSyncedAt: staleSyncTime(),
+    });
+    mockGetUser.mockRejectedValue(new Error('Clerk API unreachable'));
+    const context = createExecutionContext({});
+
+    const result = await guard.canActivate(context);
+
+    expect(result).toBe(true);
+    expect(userUpdate).not.toHaveBeenCalled();
+    expect(userDeleteMany).not.toHaveBeenCalled();
+  });
+
+  it('keeps existing data and throttles next refresh when Clerk user has no email', async () => {
+    (getAuth as jest.Mock).mockReturnValue({ userId: 'user_123' });
+    userFindUnique.mockResolvedValue({
+      id: 'user_123',
+      clerkSyncedAt: staleSyncTime(),
+    });
+    mockGetUser.mockResolvedValue({
+      fullName: 'No Email',
+      emailAddresses: [],
+      imageUrl: null,
+    });
+    const context = createExecutionContext({});
+
+    const result = await guard.canActivate(context);
+
+    expect(result).toBe(true);
+    expect(userUpdate).toHaveBeenCalledWith({
+      where: { id: 'user_123' },
+      data: { clerkSyncedAt: expect.any(Date) as Date },
     });
   });
 

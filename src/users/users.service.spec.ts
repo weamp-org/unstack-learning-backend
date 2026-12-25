@@ -54,6 +54,7 @@ describe('UsersService', () => {
       await expect(service.findMe('clerk_123')).resolves.toEqual(user);
       expect(prisma.user.findUnique).toHaveBeenCalledWith({
         where: { id: 'clerk_123' },
+        omit: { clerkSyncedAt: true },
       });
     });
 
@@ -76,6 +77,7 @@ describe('UsersService', () => {
         where: {},
         orderBy: { createdAt: 'desc' },
         take: 50,
+        omit: { clerkSyncedAt: true },
       });
     });
 
@@ -92,6 +94,7 @@ describe('UsersService', () => {
         },
         orderBy: { createdAt: 'desc' },
         take: 50,
+        omit: { clerkSyncedAt: true },
       });
     });
 
@@ -103,6 +106,7 @@ describe('UsersService', () => {
         where: { role: UserRole.TEACHER },
         orderBy: { createdAt: 'desc' },
         take: 50,
+        omit: { clerkSyncedAt: true },
       });
     });
 
@@ -120,6 +124,7 @@ describe('UsersService', () => {
         },
         orderBy: { createdAt: 'desc' },
         take: 50,
+        omit: { clerkSyncedAt: true },
       });
     });
   });
@@ -136,6 +141,7 @@ describe('UsersService', () => {
       expect(prisma.user.update).toHaveBeenCalledWith({
         where: { id: 'clerk_123' },
         data: { bio: 'I teach calculus.' },
+        omit: { clerkSyncedAt: true },
       });
       expect(result).toEqual(updated);
     });
@@ -153,6 +159,7 @@ describe('UsersService', () => {
       expect(prisma.user.update).toHaveBeenCalledWith({
         where: { id: 'clerk_123' },
         data: { school: 'Achimota School' },
+        omit: { clerkSyncedAt: true },
       });
     });
 
@@ -164,6 +171,7 @@ describe('UsersService', () => {
       expect(prisma.user.update).toHaveBeenCalledWith({
         where: { id: 'clerk_123' },
         data: { bio: null },
+        omit: { clerkSyncedAt: true },
       });
     });
 
@@ -190,6 +198,7 @@ describe('UsersService', () => {
       expect(prisma.user.update).toHaveBeenCalledWith({
         where: { id: 'clerk_123' },
         data: { role: UserRole.TEACHER },
+        omit: { clerkSyncedAt: true },
       });
       expect(result).toEqual(updated);
     });

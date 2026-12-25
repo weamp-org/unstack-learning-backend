@@ -64,7 +64,10 @@ describe('Teachers (e2e)', () => {
     let app: INestApplication<App>;
 
     beforeEach(async () => {
-      prismaMock.user.findUnique.mockResolvedValue({ role: 'TEACHER' });
+      prismaMock.user.findUnique.mockResolvedValue({
+        role: 'TEACHER',
+        clerkSyncedAt: new Date(),
+      });
       app = await appFor('teacher-1');
     });
 
@@ -326,7 +329,10 @@ describe('Teachers (e2e)', () => {
     let app: INestApplication<App>;
 
     beforeEach(async () => {
-      prismaMock.user.findUnique.mockResolvedValue({ role: 'STUDENT' });
+      prismaMock.user.findUnique.mockResolvedValue({
+        role: 'STUDENT',
+        clerkSyncedAt: new Date(),
+      });
       app = await appFor('student-1');
     });
 

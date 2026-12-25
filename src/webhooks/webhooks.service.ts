@@ -3,6 +3,10 @@ import { clerkClient } from '@clerk/express';
 import { verifyWebhook } from '@clerk/express/webhooks';
 import { Request, Response } from 'express';
 
+import {
+  MissingEmailError,
+  resolveClerkProfile,
+} from '../clerk-auth/clerk-profile';
 import { PrismaService } from '../prisma/prisma.service';
 
 const supportedClerkEvents = {
@@ -11,46 +15,26 @@ const supportedClerkEvents = {
   userDeleted: 'user.deleted',
 } as const;
 
-class MissingEmailError extends Error {}
-
 @Injectable()
 export class WebhooksService {
   private logger = new Logger(WebhooksService.name);
 
   constructor(private readonly prismaService: PrismaService) {}
 
-  private async resolveClerkUser(userClerkId: string) {
-    const clerkUser = await clerkClient.users.getUser(userClerkId);
-
-    const name = clerkUser.fullName ?? clerkUser.username ?? 'Anonymous';
-    const email =
-      clerkUser.primaryEmailAddress?.emailAddress ??
-      clerkUser.emailAddresses?.[0]?.emailAddress;
-
-    if (!email) {
-      throw new MissingEmailError(
-        `Clerk user ${userClerkId} is missing an email address`,
-      );
-    }
-
-    // Clerk always serves an image URL (a generated avatar when the user
-    // hasn't uploaded one); null only if the SDK ever omits it.
-    const imageUrl = clerkUser.imageUrl ?? null;
-
-    return { name, email, imageUrl };
-  }
-
   private async upsertClerkUser(userClerkId: string) {
-    const { name, email, imageUrl } = await this.resolveClerkUser(userClerkId);
+    const clerkUser = await clerkClient.users.getUser(userClerkId);
+    const { name, email, imageUrl } = resolveClerkProfile(
+      userClerkId,
+      clerkUser,
+    );
+    const profile = { name, email, imageUrl, clerkSyncedAt: new Date() };
 
     await this.prismaService.user.upsert({
       where: { id: userClerkId },
-      update: { name, email, imageUrl },
+      update: profile,
       create: {
         id: userClerkId,
-        name,
-        email,
-        imageUrl,
+        ...profile,
       },
     });
   }

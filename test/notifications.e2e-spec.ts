@@ -75,7 +75,10 @@ describe('Notifications (e2e)', () => {
     let app: INestApplication<App>;
 
     beforeEach(async () => {
-      prismaMock.user.findUnique.mockResolvedValue({ role: 'STUDENT' });
+      prismaMock.user.findUnique.mockResolvedValue({
+        role: 'STUDENT',
+        clerkSyncedAt: new Date(),
+      });
       app = await appFor({ authUserId: 'user-1' });
     });
 
@@ -276,7 +279,10 @@ describe('Notifications (e2e)', () => {
     let app: INestApplication<App>;
 
     beforeEach(async () => {
-      prismaMock.user.findUnique.mockResolvedValue({ role: 'ADMIN' });
+      prismaMock.user.findUnique.mockResolvedValue({
+        role: 'ADMIN',
+        clerkSyncedAt: new Date(),
+      });
       app = await appFor({ authUserId: 'admin-1' });
     });
 

@@ -2,7 +2,7 @@
 
 ## Overview
 
-The webhook endpoint at `POST /api/v1/webhooks/clerk` receives events from Clerk (e.g. user created, updated, deleted) via Clerk's webhook system. The handler verifies the signature and keeps the local `User` table in sync with Clerk's user directory.
+The webhook endpoint at `POST /api/v1/webhooks/clerk` receives events from Clerk (e.g. user created, updated, deleted) via Clerk's webhook system. The handler verifies the signature and keeps the local `User` table in sync with Clerk's user directory. The `ClerkAuthGuard` refreshes stale rows from Clerk as a backstop for missed events (see `docs/auth.md`).
 
 ---
 
@@ -51,12 +51,12 @@ Incoming webhooks are verified using `verifyWebhook` from `@clerk/express/webhoo
 ```ts
 await this.prismaService.user.upsert({
   where: { id: userClerkId },
-  update: { name, email, imageUrl },
-  create: { id: userClerkId, name, email, imageUrl },
+  update: { name, email, imageUrl, clerkSyncedAt: new Date() },
+  create: { id: userClerkId, name, email, imageUrl, clerkSyncedAt: new Date() },
 });
 ```
 
-Both events upsert from the current Clerk user data. Creating on `user.updated` heals a row whose `user.created` event was missed or arrived late.
+Both events upsert from the current Clerk user data. Creating on `user.updated` heals a row whose `user.created` event was missed or arrived late; `clerkSyncedAt` marks the row fresh so the guard skips a redundant refresh.
 
 #### `user.deleted`
 
@@ -76,7 +76,7 @@ Deletes the local row if it exists. `deleteMany` makes repeat deliveries (Clerk 
 - Unknown event type → `204` (empty body; logged as a warning and ignored)
 - Any other processing exception → `500` (empty body, details in server logs), so Clerk retries the delivery
 
-Clerk delivers webhooks at least once and retries any non-2xx response, so event handlers must stay idempotent. Sending a non-2xx does not guarantee recovery if retries are exhausted; the `ClerkAuthGuard` lazy-create path only covers a missed `user.created`.
+Clerk delivers webhooks at least once and retries any non-2xx response, so event handlers must stay idempotent. Sending a non-2xx does not guarantee recovery if retries are exhausted; the `ClerkAuthGuard` TTL refresh covers missed updates and deletes for stale rows, and its lazy-create path covers a missed `user.created`.
 
 ---
 

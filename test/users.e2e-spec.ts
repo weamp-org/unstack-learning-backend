@@ -36,6 +36,17 @@ describe('Users (e2e)', () => {
     },
   };
 
+  function mockCurrentUser(user: typeof me | typeof admin | typeof teacher) {
+    prismaMock.user.findUnique.mockImplementation(
+      (args: { omit?: { clerkSyncedAt?: boolean } }) =>
+        Promise.resolve(
+          args.omit?.clerkSyncedAt
+            ? user
+            : { ...user, clerkSyncedAt: new Date() },
+        ),
+    );
+  }
+
   function appFor(authUserId?: string) {
     return createTestApp({
       authUserId,
@@ -48,7 +59,7 @@ describe('Users (e2e)', () => {
     let app: INestApplication<App>;
 
     beforeEach(async () => {
-      prismaMock.user.findUnique.mockResolvedValue(me);
+      mockCurrentUser(me);
       app = await appFor('user-1');
     });
 
@@ -72,7 +83,7 @@ describe('Users (e2e)', () => {
     });
 
     it('stores the trimmed intro for a teacher', async () => {
-      prismaMock.user.findUnique.mockResolvedValue(teacher);
+      mockCurrentUser(teacher);
       const saved = { ...teacher, bio: 'I teach calculus.' };
       prismaMock.user.update.mockResolvedValue(saved);
       app = await appFor('teacher-1');
@@ -85,11 +96,12 @@ describe('Users (e2e)', () => {
       expect(prismaMock.user.update).toHaveBeenCalledWith({
         where: { id: 'teacher-1' },
         data: { bio: 'I teach calculus.' },
+        omit: { clerkSyncedAt: true },
       });
     });
 
     it('lets a student set their school', async () => {
-      prismaMock.user.findUnique.mockResolvedValue(me);
+      mockCurrentUser(me);
       const saved = { ...me, school: 'Achimota School' };
       prismaMock.user.update.mockResolvedValue(saved);
       app = await appFor('user-1');
@@ -102,11 +114,12 @@ describe('Users (e2e)', () => {
       expect(prismaMock.user.update).toHaveBeenCalledWith({
         where: { id: 'user-1' },
         data: { school: 'Achimota School' },
+        omit: { clerkSyncedAt: true },
       });
     });
 
     it('rejects an intro over the length limit', async () => {
-      prismaMock.user.findUnique.mockResolvedValue(teacher);
+      mockCurrentUser(teacher);
       app = await appFor('teacher-1');
 
       await request(app.getHttpServer())
@@ -116,7 +129,7 @@ describe('Users (e2e)', () => {
     });
 
     it('rejects a school over the length limit', async () => {
-      prismaMock.user.findUnique.mockResolvedValue(me);
+      mockCurrentUser(me);
       app = await appFor('user-1');
 
       await request(app.getHttpServer())
@@ -134,7 +147,7 @@ describe('Users (e2e)', () => {
     });
 
     it('returns the user list for admins', async () => {
-      prismaMock.user.findUnique.mockResolvedValue(admin);
+      mockCurrentUser(admin);
       prismaMock.user.findMany.mockResolvedValue([me, admin]);
       app = await appFor('admin-1');
 
@@ -145,7 +158,7 @@ describe('Users (e2e)', () => {
     });
 
     it('forbids non-admins through the real guard chain', async () => {
-      prismaMock.user.findUnique.mockResolvedValue(me);
+      mockCurrentUser(me);
       app = await appFor('user-1');
 
       await request(app.getHttpServer()).get('/api/v1/users').expect(403);

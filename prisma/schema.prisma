@@ -36,6 +36,10 @@ model User {
   /// the UI falls back to initials.
   imageUrl String?
 
+  /// Last time name/email/imageUrl were refreshed from Clerk. The auth guard
+  /// refreshes stale rows as a backstop for missed webhook events.
+  clerkSyncedAt DateTime?
+
   teachingSubjects TeacherSubject[]
   availability     TeacherAvailability[]
   availabilityOverrides TeacherAvailabilityOverride[]

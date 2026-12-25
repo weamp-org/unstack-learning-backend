@@ -23,6 +23,7 @@ export class UsersService {
     return this.prisma.user.update({
       where: { id },
       data: { role },
+      omit: { clerkSyncedAt: true },
     });
   }
 
@@ -37,11 +38,15 @@ export class UsersService {
     return this.prisma.user.update({
       where: { id: clerkId },
       data,
+      omit: { clerkSyncedAt: true },
     });
   }
 
   async findMe(clerkId: string) {
-    const user = await this.prisma.user.findUnique({ where: { id: clerkId } });
+    const user = await this.prisma.user.findUnique({
+      where: { id: clerkId },
+      omit: { clerkSyncedAt: true },
+    });
     if (!user) throw new NotFoundException(`User ${clerkId} not found`);
     return user;
   }
@@ -63,6 +68,7 @@ export class UsersService {
       },
       orderBy: { createdAt: 'desc' },
       take: 50,
+      omit: { clerkSyncedAt: true },
     });
   }
 }

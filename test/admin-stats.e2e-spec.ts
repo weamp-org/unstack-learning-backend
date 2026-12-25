@@ -4,8 +4,8 @@ import { PrismaService } from './../src/prisma/prisma.service';
 import { createTestApp } from './utils/create-test-app';
 
 describe('AdminStats (e2e)', () => {
-  const admin = { id: 'admin-1', role: 'ADMIN' };
-  const student = { id: 'user-1', role: 'STUDENT' };
+  const admin = { id: 'admin-1', role: 'ADMIN', clerkSyncedAt: new Date() };
+  const student = { id: 'user-1', role: 'STUDENT', clerkSyncedAt: new Date() };
 
   const prismaMock = {
     user: { findUnique: jest.fn(), findMany: jest.fn(), count: jest.fn() },

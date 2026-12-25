@@ -21,6 +21,7 @@ export async function createUser(
       name: overrides.name ?? 'Test User',
       email: overrides.email ?? `${id}@example.test`,
       role: overrides.role ?? 'STUDENT',
+      clerkSyncedAt: new Date(),
     },
   });
 }

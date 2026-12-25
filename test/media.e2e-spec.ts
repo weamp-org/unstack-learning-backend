@@ -64,7 +64,10 @@ describe('Media (e2e)', () => {
     storageMock.presignPut.mockResolvedValue('https://r2.example/put');
     storageMock.presignGet.mockResolvedValue('https://r2.example/get');
     storageMock.removeMany.mockResolvedValue(undefined);
-    prismaMock.user.findUnique.mockResolvedValue({ id: 'user-1' });
+    prismaMock.user.findUnique.mockResolvedValue({
+      id: 'user-1',
+      clerkSyncedAt: new Date(),
+    });
     storageMock.remove.mockResolvedValue(undefined);
     prismaMock.mediaUpload.findMany.mockResolvedValue([]);
     prismaMock.mediaUpload.deleteMany.mockResolvedValue({ count: 0 });

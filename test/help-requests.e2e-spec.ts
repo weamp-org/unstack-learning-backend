@@ -127,7 +127,10 @@ describe('HelpRequests (e2e)', () => {
     let app: INestApplication<App>;
 
     beforeEach(async () => {
-      prismaMock.user.findUnique.mockResolvedValue({ role: 'STUDENT' });
+      prismaMock.user.findUnique.mockResolvedValue({
+        role: 'STUDENT',
+        clerkSyncedAt: new Date(),
+      });
       app = await appFor({ authUserId: 'learner-1' });
     });
 
@@ -228,7 +231,10 @@ describe('HelpRequests (e2e)', () => {
         ...row,
         learnerId: 'learner-2',
       });
-      prismaMock.user.findUnique.mockResolvedValue({ role: 'STUDENT' });
+      prismaMock.user.findUnique.mockResolvedValue({
+        role: 'STUDENT',
+        clerkSyncedAt: new Date(),
+      });
       prismaMock.teacherSubject.findFirst.mockResolvedValue(null);
 
       await request(app.getHttpServer())
@@ -241,7 +247,10 @@ describe('HelpRequests (e2e)', () => {
     let app: INestApplication<App>;
 
     beforeEach(async () => {
-      prismaMock.user.findUnique.mockResolvedValue({ role: 'TEACHER' });
+      prismaMock.user.findUnique.mockResolvedValue({
+        role: 'TEACHER',
+        clerkSyncedAt: new Date(),
+      });
       app = await appFor({ authUserId: 'teacher-1' });
     });
 
@@ -281,7 +290,10 @@ describe('HelpRequests (e2e)', () => {
     };
 
     beforeEach(async () => {
-      prismaMock.user.findUnique.mockResolvedValue({ role: 'TEACHER' });
+      prismaMock.user.findUnique.mockResolvedValue({
+        role: 'TEACHER',
+        clerkSyncedAt: new Date(),
+      });
       app = await appFor({ authUserId: 'teacher-1' });
     });
 
@@ -367,7 +379,10 @@ describe('HelpRequests (e2e)', () => {
     };
 
     beforeEach(async () => {
-      prismaMock.user.findUnique.mockResolvedValue({ role: 'TEACHER' });
+      prismaMock.user.findUnique.mockResolvedValue({
+        role: 'TEACHER',
+        clerkSyncedAt: new Date(),
+      });
       app = await appFor({ authUserId: 'teacher-1' });
     });
 
@@ -394,7 +409,10 @@ describe('HelpRequests (e2e)', () => {
 
     it('PATCH session 404s for uninvolved teachers', async () => {
       prismaMock.helpRequest.findUnique.mockResolvedValue(acceptedRow);
-      prismaMock.user.findUnique.mockResolvedValue({ role: 'TEACHER' });
+      prismaMock.user.findUnique.mockResolvedValue({
+        role: 'TEACHER',
+        clerkSyncedAt: new Date(),
+      });
       prismaMock.teacherSubject.findFirst.mockResolvedValue(null);
 
       const otherApp = await appFor({ authUserId: 'teacher-2' });
@@ -413,7 +431,10 @@ describe('HelpRequests (e2e)', () => {
     let app: INestApplication<App>;
 
     beforeEach(async () => {
-      prismaMock.user.findUnique.mockResolvedValue({ role: 'STUDENT' });
+      prismaMock.user.findUnique.mockResolvedValue({
+        role: 'STUDENT',
+        clerkSyncedAt: new Date(),
+      });
       app = await appFor({ authUserId: 'learner-1' });
     });
 
@@ -438,7 +459,10 @@ describe('HelpRequests (e2e)', () => {
     let app: INestApplication<App>;
 
     beforeEach(async () => {
-      prismaMock.user.findUnique.mockResolvedValue({ role: 'STUDENT' });
+      prismaMock.user.findUnique.mockResolvedValue({
+        role: 'STUDENT',
+        clerkSyncedAt: new Date(),
+      });
       app = await appFor({ authUserId: 'learner-1' });
     });
 
@@ -481,7 +505,10 @@ describe('HelpRequests (e2e)', () => {
     let app: INestApplication<App>;
 
     beforeEach(async () => {
-      prismaMock.user.findUnique.mockResolvedValue({ role: 'STUDENT' });
+      prismaMock.user.findUnique.mockResolvedValue({
+        role: 'STUDENT',
+        clerkSyncedAt: new Date(),
+      });
       app = await appFor({ authUserId: 'learner-1' });
     });
 
@@ -554,7 +581,10 @@ describe('HelpRequests (e2e)', () => {
     };
 
     it('learner reads and posts to the thread', async () => {
-      prismaMock.user.findUnique.mockResolvedValue({ role: 'STUDENT' });
+      prismaMock.user.findUnique.mockResolvedValue({
+        role: 'STUDENT',
+        clerkSyncedAt: new Date(),
+      });
       prismaMock.helpRequest.findUnique.mockResolvedValue(accepted);
       prismaMock.helpRequestMessage.findMany.mockResolvedValue([message]);
       prismaMock.helpRequestMessage.create.mockResolvedValue(message);
@@ -582,7 +612,10 @@ describe('HelpRequests (e2e)', () => {
     });
 
     it('rejects an empty body and a thread with no teacher yet', async () => {
-      prismaMock.user.findUnique.mockResolvedValue({ role: 'STUDENT' });
+      prismaMock.user.findUnique.mockResolvedValue({
+        role: 'STUDENT',
+        clerkSyncedAt: new Date(),
+      });
       prismaMock.helpRequest.findUnique.mockResolvedValue({
         learnerId: 'learner-1',
         teacherId: null,
@@ -605,7 +638,10 @@ describe('HelpRequests (e2e)', () => {
     });
 
     it('hides the thread from unrelated teachers', async () => {
-      prismaMock.user.findUnique.mockResolvedValue({ role: 'TEACHER' });
+      prismaMock.user.findUnique.mockResolvedValue({
+        role: 'TEACHER',
+        clerkSyncedAt: new Date(),
+      });
       prismaMock.helpRequest.findUnique.mockResolvedValue(accepted);
       const app = await appFor({ authUserId: 'teacher-2' });
       try {
@@ -618,7 +654,10 @@ describe('HelpRequests (e2e)', () => {
     });
 
     it('lets admins read but not post', async () => {
-      prismaMock.user.findUnique.mockResolvedValue({ role: 'ADMIN' });
+      prismaMock.user.findUnique.mockResolvedValue({
+        role: 'ADMIN',
+        clerkSyncedAt: new Date(),
+      });
       prismaMock.helpRequest.findUnique.mockResolvedValue(accepted);
       prismaMock.helpRequestMessage.findMany.mockResolvedValue([message]);
       const app = await appFor({ authUserId: 'admin-1' });

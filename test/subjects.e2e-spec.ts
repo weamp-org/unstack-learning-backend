@@ -80,7 +80,10 @@ describe('Subjects (e2e)', () => {
       },
     ];
     prismaMock.subject.findMany.mockResolvedValueOnce(all);
-    prismaMock.user.findUnique.mockResolvedValueOnce({ role: 'ADMIN' });
+    prismaMock.user.findUnique.mockResolvedValueOnce({
+      role: 'ADMIN',
+      clerkSyncedAt: new Date(),
+    });
     const authed = await appWithOverrides('admin-1');
     try {
       await request(authed.getHttpServer())
@@ -103,7 +106,10 @@ describe('Subjects (e2e)', () => {
       name: 'Further Mathematics',
       normalizedName: 'further mathematics',
     };
-    prismaMock.user.findUnique.mockResolvedValue({ role: 'STUDENT' });
+    prismaMock.user.findUnique.mockResolvedValue({
+      role: 'STUDENT',
+      clerkSyncedAt: new Date(),
+    });
     prismaMock.subjectWish.upsert.mockResolvedValue(wish);
     const authed = await appWithOverrides('learner-1');
     try {
@@ -133,7 +139,10 @@ describe('Subjects (e2e)', () => {
 
   it('POST /api/v1/subjects/wishes rejects blank names', async () => {
     prismaMock.subjectWish.upsert.mockClear();
-    prismaMock.user.findUnique.mockResolvedValue({ role: 'STUDENT' });
+    prismaMock.user.findUnique.mockResolvedValue({
+      role: 'STUDENT',
+      clerkSyncedAt: new Date(),
+    });
     const authed = await appWithOverrides('learner-1');
     try {
       await request(authed.getHttpServer())
@@ -148,7 +157,10 @@ describe('Subjects (e2e)', () => {
 
   it('POST /api/v1/subjects/wishes rejects subjects already in the catalog', async () => {
     prismaMock.subjectWish.upsert.mockClear();
-    prismaMock.user.findUnique.mockResolvedValue({ role: 'STUDENT' });
+    prismaMock.user.findUnique.mockResolvedValue({
+      role: 'STUDENT',
+      clerkSyncedAt: new Date(),
+    });
     const authed = await appWithOverrides('learner-1');
     try {
       const res = await request(authed.getHttpServer())
@@ -164,7 +176,10 @@ describe('Subjects (e2e)', () => {
   });
 
   it('GET /api/v1/subjects/wishes is admin-only', async () => {
-    prismaMock.user.findUnique.mockResolvedValue({ role: 'STUDENT' });
+    prismaMock.user.findUnique.mockResolvedValue({
+      role: 'STUDENT',
+      clerkSyncedAt: new Date(),
+    });
     const learner = await appWithOverrides('learner-1');
     try {
       await request(learner.getHttpServer())
@@ -174,7 +189,10 @@ describe('Subjects (e2e)', () => {
       await learner.close();
     }
 
-    prismaMock.user.findUnique.mockResolvedValue({ role: 'ADMIN' });
+    prismaMock.user.findUnique.mockResolvedValue({
+      role: 'ADMIN',
+      clerkSyncedAt: new Date(),
+    });
     prismaMock.subjectWish.findMany.mockResolvedValue([
       {
         name: 'Mathematics',

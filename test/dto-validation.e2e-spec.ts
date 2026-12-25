@@ -34,7 +34,10 @@ describe('DTO validation (e2e)', () => {
 
   beforeEach(async () => {
     jest.clearAllMocks();
-    prismaMock.user.findUnique.mockResolvedValue({ role: 'STUDENT' });
+    prismaMock.user.findUnique.mockResolvedValue({
+      role: 'STUDENT',
+      clerkSyncedAt: new Date(),
+    });
     app = await createTestApp({
       authUserId: 'learner-1',
       configure: (builder) =>

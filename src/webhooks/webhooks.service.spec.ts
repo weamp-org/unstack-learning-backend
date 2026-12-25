@@ -98,12 +98,14 @@ describe('WebhooksService', () => {
             name: 'John Doe',
             email: 'john@example.com',
             imageUrl: 'https://img.clerk.com/john-doe',
+            clerkSyncedAt: expect.any(Date) as Date,
           },
           create: {
             id: 'clerk_123',
             name: 'John Doe',
             email: 'john@example.com',
             imageUrl: 'https://img.clerk.com/john-doe',
+            clerkSyncedAt: expect.any(Date) as Date,
           },
         });
         expect(sendStatus).toHaveBeenCalledWith(204);
@@ -129,12 +131,14 @@ describe('WebhooksService', () => {
             name: 'John Doe',
             email: 'john@example.com',
             imageUrl: 'https://img.clerk.com/john-doe',
+            clerkSyncedAt: expect.any(Date) as Date,
           },
           create: {
             id: 'clerk_123',
             name: 'John Doe',
             email: 'john@example.com',
             imageUrl: 'https://img.clerk.com/john-doe',
+            clerkSyncedAt: expect.any(Date) as Date,
           },
         });
         expect(sendStatus).toHaveBeenCalledWith(204);
