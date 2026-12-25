@@ -1,8 +1,9 @@
-import { ForbiddenException } from '@nestjs/common';
+import { ForbiddenException, UnauthorizedException } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 
 import { UsersController } from './users.controller';
 import { UsersService } from './users.service';
+import { UpdateProfileDto } from './dtos/update-profile.dto';
 import { UpdateUserRoleDto } from './dtos/update-user-role.dto';
 import { ClerkAuthGuard } from '../clerk-auth/clerk-auth.guard';
 import { RolesGuard } from '../roles/roles.guard';
@@ -12,6 +13,9 @@ describe('UsersController', () => {
   let controller: UsersController;
   let service: {
     updateRole: jest.Mock;
+    updateProfile: jest.Mock;
+    findMe: jest.Mock;
+    findAll: jest.Mock;
   };
 
   beforeEach(async () => {
@@ -22,6 +26,9 @@ describe('UsersController', () => {
           provide: UsersService,
           useValue: {
             updateRole: jest.fn(),
+            updateProfile: jest.fn(),
+            findMe: jest.fn(),
+            findAll: jest.fn(),
           },
         },
       ],
@@ -40,6 +47,55 @@ describe('UsersController', () => {
 
   it('should be defined', () => {
     expect(controller).toBeDefined();
+  });
+
+  describe('findMe', () => {
+    it('delegates to service.findMe with the caller id', async () => {
+      const user = { id: 'clerk_123', role: UserRole.STUDENT };
+      service.findMe.mockResolvedValue(user);
+
+      await expect(controller.findMe('clerk_123')).resolves.toBe(user);
+      expect(service.findMe).toHaveBeenCalledWith('clerk_123');
+    });
+
+    it('throws UnauthorizedException without a caller id', () => {
+      expect(() => controller.findMe(null)).toThrow(UnauthorizedException);
+      expect(service.findMe).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('updateProfile', () => {
+    it('delegates to service.updateProfile with the caller id and dto', async () => {
+      const dto: UpdateProfileDto = { bio: 'I teach calculus.' };
+      service.updateProfile.mockResolvedValue('result');
+
+      const result = await controller.updateProfile(dto, 'clerk_123');
+
+      expect(service.updateProfile).toHaveBeenCalledWith('clerk_123', dto);
+      expect(result).toBe('result');
+    });
+
+    it('throws UnauthorizedException without a caller id', () => {
+      expect(() =>
+        controller.updateProfile({ bio: 'I teach calculus.' }, null),
+      ).toThrow(UnauthorizedException);
+      expect(service.updateProfile).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('findAll', () => {
+    it('delegates to service.findAll with the query', async () => {
+      const users = [{ id: 'clerk_123' }];
+      service.findAll.mockResolvedValue(users);
+
+      await expect(
+        controller.findAll({ q: 'ama', role: UserRole.TEACHER }),
+      ).resolves.toBe(users);
+      expect(service.findAll).toHaveBeenCalledWith({
+        q: 'ama',
+        role: UserRole.TEACHER,
+      });
+    });
   });
 
   describe('updateRole', () => {
