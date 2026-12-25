@@ -269,6 +269,7 @@ export class HelpRequestsService {
     const queue = await this.prisma.helpRequest.findMany({
       where: {
         status: HelpRequestStatus.OPEN,
+        learnerId: { not: clerkId },
         ...(user?.role === UserRole.ADMIN
           ? {}
           : {
@@ -322,6 +323,9 @@ export class HelpRequestsService {
     const accepted = await this.prisma.$transaction(async (tx) => {
       const request = await tx.helpRequest.findUnique({ where: { id } });
       if (!request) throw new NotFoundException(`Request ${id} not found`);
+      if (request.learnerId === clerkId) {
+        throw new ForbiddenException('You cannot accept your own request');
+      }
       if (request.status !== HelpRequestStatus.OPEN) {
         throw new ConflictException('Request is no longer open');
       }

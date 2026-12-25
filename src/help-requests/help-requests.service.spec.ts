@@ -540,7 +540,7 @@ describe('HelpRequestsService', () => {
         { id: 'r-1', subject: subjectFields, hasTeacher: true },
       ]);
       expect(prisma.helpRequest.findMany).toHaveBeenCalledWith({
-        where: { status: 'OPEN' },
+        where: { status: 'OPEN', learnerId: { not: 'admin-1' } },
         include: queueInclude,
         orderBy: { createdAt: 'asc' },
       });
@@ -569,6 +569,7 @@ describe('HelpRequestsService', () => {
       expect(prisma.helpRequest.findMany).toHaveBeenCalledWith({
         where: {
           status: 'OPEN',
+          learnerId: { not: 'teacher-1' },
           subject: { teachers: { some: { teacherId: 'teacher-1' } } },
           NOT: { decisions: { some: { teacherId: 'teacher-1' } } },
         },
@@ -597,6 +598,7 @@ describe('HelpRequestsService', () => {
       id: 'r-1',
       status: 'OPEN',
       subjectId: 's-1',
+      learnerId: 'learner-1',
       media: [],
     };
 
@@ -649,6 +651,30 @@ describe('HelpRequestsService', () => {
       await expect(
         service.acceptRequest('t-1', false, 'r-1', {}),
       ).rejects.toThrow('Request is no longer open');
+      expect(mockTx.helpRequest.update).not.toHaveBeenCalled();
+    });
+
+    it('403s when a teacher tries to accept their own request', async () => {
+      mockTx.helpRequest.findUnique.mockResolvedValue({
+        ...openRow,
+        learnerId: 't-1',
+      });
+
+      await expect(
+        service.acceptRequest('t-1', false, 'r-1', {}),
+      ).rejects.toThrow('You cannot accept your own request');
+      expect(mockTx.helpRequest.update).not.toHaveBeenCalled();
+    });
+
+    it('403s when an admin tries to accept their own request', async () => {
+      mockTx.helpRequest.findUnique.mockResolvedValue({
+        ...openRow,
+        learnerId: 'admin-1',
+      });
+
+      await expect(
+        service.acceptRequest('admin-1', true, 'r-1', {}),
+      ).rejects.toThrow('You cannot accept your own request');
       expect(mockTx.helpRequest.update).not.toHaveBeenCalled();
     });
 
