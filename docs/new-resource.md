@@ -268,6 +268,8 @@ describe('PostsService', () => {
 import { Test, TestingModule } from '@nestjs/testing';
 import { PostsController } from './posts.controller';
 import { PostsService } from './posts.service';
+import { ClerkAuthGuard } from '../clerk-auth/clerk-auth.guard';
+import { RolesGuard } from '../roles/roles.guard';
 
 const mockPostsService = {
   create: jest.fn(),
@@ -284,7 +286,13 @@ describe('PostsController', () => {
     const module: TestingModule = await Test.createTestingModule({
       controllers: [PostsController],
       providers: [{ provide: PostsService, useValue: mockPostsService }],
-    }).compile();
+    })
+      // Guards decorate the controller; stub them so the module compiles.
+      .overrideGuard(ClerkAuthGuard)
+      .useValue({ canActivate: () => true })
+      .overrideGuard(RolesGuard)
+      .useValue({ canActivate: () => true })
+      .compile();
 
     controller = module.get<PostsController>(PostsController);
   });
@@ -301,30 +309,23 @@ describe('PostsController', () => {
 
 ```ts
 // test/posts.e2e-spec.ts
-import { Test, TestingModule } from '@nestjs/testing';
 import { INestApplication } from '@nestjs/common';
 import * as request from 'supertest';
-import { AppModule } from '../src/app.module';
 import { PrismaService } from '../src/prisma/prisma.service';
+import { createTestApp } from './utils/create-test-app';
 
 describe('Posts (e2e)', () => {
   let app: INestApplication;
 
   beforeAll(async () => {
-    const moduleFixture: TestingModule = await Test.createTestingModule({
-      imports: [AppModule],
-    })
-      .overrideProvider(PrismaService)
-      .useValue({
-        post: {
-          findMany: jest.fn().mockResolvedValue([]),
-        },
-      })
-      .compile();
-
-    app = moduleFixture.createNestApplication();
-    app.setGlobalPrefix('api/v1');
-    await app.init();
+    app = await createTestApp({
+      configure: (builder) =>
+        builder.overrideProvider(PrismaService).useValue({
+          post: {
+            findMany: jest.fn().mockResolvedValue([]),
+          },
+        }),
+    });
   });
 
   it('GET /api/v1/posts', () => {
@@ -339,6 +340,10 @@ describe('Posts (e2e)', () => {
   });
 });
 ```
+
+`createTestApp` applies the production global prefix and `ValidationPipe`; never
+re-declare them in a spec. Pass `authUserId`/`denyAuth` for guarded routes (see
+[testing.md](testing.md)).
 
 ---
 

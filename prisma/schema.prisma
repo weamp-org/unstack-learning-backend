@@ -20,4 +20,324 @@ model User {
   email String @unique
 
   role UserRole @default(STUDENT)
+
+  /// Short self-written intro shown to the learner once this teacher accepts
+  /// their request ("who you'll be meeting"). Null until the teacher writes
+  /// one; students never display it.
+  bio String?
+
+  /// Optional, learner-written school name (free text for now). Shown only to
+  /// the teacher assigned to their request and to admins, and counted in
+  /// aggregate on the admin schools card.
+  school String?
+
+  /// Profile image URL synced from Clerk (user.created / user.updated) and
+  /// backfilled once by prisma/backfill-user-images.ts. Null until synced;
+  /// the UI falls back to initials.
+  imageUrl String?
+
+  /// Last time name/email/imageUrl were refreshed from Clerk. The auth guard
+  /// refreshes stale rows as a backstop for missed webhook events.
+  clerkSyncedAt DateTime?
+
+  teachingSubjects TeacherSubject[]
+  availability     TeacherAvailability[]
+  availabilityOverrides TeacherAvailabilityOverride[]
+  helpRequests     HelpRequest[]         @relation("LearnerRequests")
+  assignedRequests HelpRequest[]        @relation("AssignedTeacher")
+  requestDecisions HelpRequestDecision[]
+  notifications    Notification[]       @relation("NotificationRecipient")
+  triggered        Notification[]       @relation("NotificationActor")
+  pushSubscriptions PushSubscription[]
+  mediaUploads     MediaUpload[]        @relation("MediaOwner")
+  requestMessages  HelpRequestMessage[] @relation("MessageAuthor")
+  subjectWishes    SubjectWish[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model Subject {
+  id          String  @id @default(cuid())
+  name        String  @unique
+  slug        String  @unique
+  description String?
+  isActive    Boolean @default(true)
+
+  teachers TeacherSubject[]
+  helpRequests HelpRequest[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+/// A subject a learner wanted help with that isn't in the catalog yet.
+/// Deliberately separate from Subject: a wish can never receive requests or
+/// teacher assignments — it's demand data for admins. Rows are grouped by
+/// normalizedName so "further maths" and "Further  Maths" count as one, and
+/// the unique key stops one learner from inflating a count by resubmitting.
+model SubjectWish {
+  id             String   @id @default(cuid())
+  learnerId      String
+  learner        User     @relation(fields: [learnerId], references: [id], onDelete: Cascade)
+  name           String
+  normalizedName String
+  createdAt      DateTime @default(now())
+
+  @@unique([learnerId, normalizedName])
+  @@index([normalizedName])
+}
+
+/// Links teachers to the subjects they can help with. Pure link table: no
+/// timestamps, no metadata — extend explicitly if that need arrives.
+model TeacherSubject {
+  teacherId String
+  subjectId String
+  teacher   User    @relation(fields: [teacherId], references: [id], onDelete: Cascade)
+  subject   Subject @relation(fields: [subjectId], references: [id], onDelete: Restrict)
+
+  @@id([teacherId, subjectId])
+}
+
+/// One weekly availability window for a teacher. Times are HH:MM in the
+/// window's timezone; matching logic converts to UTC when answering
+/// "available now". Overnight windows (end <= start) are not supported.
+model TeacherAvailability {
+  id        String @id @default(cuid())
+  teacherId String
+  teacher   User   @relation(fields: [teacherId], references: [id], onDelete: Cascade)
+  weekday   Int
+  startTime String
+  endTime   String
+  timezone  String @default("Africa/Accra")
+}
+
+/// A one-off exception to the weekly pattern. Dates are YYYY-MM-DD in the
+/// override's own timezone; matching checks the override first — an
+/// UNAVAILABLE covering now always wins, an AVAILABLE covering now beats a
+/// closed schedule — and falls back to TeacherAvailability otherwise.
+/// Past rows are purged on read, so the table only holds today + future.
+enum AvailabilityOverrideKind {
+  AVAILABLE
+  UNAVAILABLE
+}
+
+model TeacherAvailabilityOverride {
+  id        String                   @id @default(cuid())
+  teacherId String
+  teacher   User                     @relation(fields: [teacherId], references: [id], onDelete: Cascade)
+  date      String
+  startTime String
+  endTime   String
+  timezone  String                   @default("Africa/Accra")
+  kind      AvailabilityOverrideKind
+
+  @@index([teacherId])
+}
+
+/// A learner's request for help. Text + links in v1; media attachments arrive
+/// with the object-storage slice.
+model HelpRequest {
+  id        String   @id @default(cuid())
+  learnerId String
+  learner   User     @relation("LearnerRequests", fields: [learnerId], references: [id], onDelete: Cascade)
+  subjectId String
+  subject   Subject  @relation(fields: [subjectId], references: [id], onDelete: Restrict)
+  topic     String
+  /// Optional class/level the learner is asking from ("SHS 2", "university
+  /// year 1"). Lives on the request, not the user, so it never goes stale.
+  level     String?
+  details   String?
+  links     HelpLink[]
+  media     MediaUpload[]
+  status    HelpRequestStatus @default(OPEN)
+  teacherId String?
+  teacher   User?    @relation("AssignedTeacher", fields: [teacherId], references: [id], onDelete: SetNull)
+  decisions HelpRequestDecision[]
+  session   HelpSession?
+  feedback  HelpFeedback?
+  messages  HelpRequestMessage[]
+  notifications Notification[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([learnerId])
+  @@index([subjectId])
+  @@index([status])
+}
+
+enum HelpRequestStatus {
+  OPEN
+  ACCEPTED
+  CLOSED
+}
+
+/// One teacher's verdict on a request. Declines stay per-teacher so the
+/// request remains open for the other subject teachers; accepts flip the
+/// global status in the same transaction.
+model HelpRequestDecision {
+  id        String       @id @default(cuid())
+  requestId String
+  request   HelpRequest  @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  teacherId String
+  teacher   User         @relation(fields: [teacherId], references: [id], onDelete: Cascade)
+  decision  HelpDecision
+  createdAt DateTime     @default(now())
+
+  @@unique([requestId, teacherId])
+  @@index([teacherId])
+}
+
+enum HelpDecision {
+  ACCEPTED
+  DECLINED
+}
+
+/// One file a learner attached to a request. Bytes live in R2 (private bucket,
+/// presigned URLs); this row is metadata plus the object key. Rows start
+/// PENDING while the browser uploads, become READY once the object is verified,
+/// and are linked to the request on submit — so an abandoned draft leaves no
+/// half-attached media behind.
+model MediaUpload {
+  id              String      @id @default(cuid())
+  ownerId         String
+  owner           User        @relation("MediaOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+  requestId       String?
+  request         HelpRequest? @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  kind            MediaKind
+  objectKey       String      @unique
+  contentType     String
+  byteSize        Int
+  /// Audio only, reported by the browser: advisory, since verifying it server
+  /// side would mean running ffprobe.
+  durationSeconds Int?
+  status          MediaStatus @default(PENDING)
+  createdAt       DateTime    @default(now())
+  completedAt     DateTime?
+
+  @@index([ownerId, status])
+  @@index([ownerId, createdAt])
+  @@index([requestId])
+}
+
+enum MediaKind {
+  IMAGE
+  AUDIO
+}
+
+enum MediaStatus {
+  PENDING
+  READY
+}
+
+/// The arranged help session. Links are pasted by hand by the teacher —
+/// any meeting platform works (Zoom, Meet, etc). Manual links are the
+/// approach until further notice.
+model HelpSession {
+  id          String            @id @default(cuid())
+  requestId   String            @unique
+  request     HelpRequest       @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  sessionUrl  String?
+  scheduledAt DateTime?
+  source      HelpSessionSource @default(MANUAL)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+enum HelpSessionSource {
+  MANUAL
+  GOOGLE
+}
+
+model HelpLink {
+  id        String      @id @default(cuid())
+  requestId String
+  request   HelpRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  url       String
+
+  @@index([requestId])
+}
+
+/// Optional learner feedback after the session. One row per request,
+/// created by the learner once ACCEPTED; visible to the learner, the
+/// assigned teacher, and admins.
+model HelpFeedback {
+  id        String      @id @default(cuid())
+  requestId String      @unique
+  request   HelpRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  rating    Int
+  comment   String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+/// A short note in the thread between the learner and the assigned teacher.
+/// Readable by those two and admins; only the learner and assigned teacher
+/// can post. Stays open after the request is CLOSED so follow-up can continue.
+model HelpRequestMessage {
+  id        String      @id @default(cuid())
+  requestId String
+  request   HelpRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  authorId  String
+  author    User        @relation("MessageAuthor", fields: [authorId], references: [id], onDelete: Cascade)
+  body      String
+  createdAt DateTime    @default(now())
+
+  @@index([requestId, createdAt])
+}
+
+/// One browser/device push endpoint for a user. A user can have many (phone
+/// + laptop); an endpoint belongs to whoever subscribed last on that device.
+model PushSubscription {
+  id        String @id @default(cuid())
+  userId    String
+  user      User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  endpoint  String @unique
+  p256dh    String
+  auth      String
+
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+}
+
+/// An in-app inbox row for one recipient. REQUEST_CREATED fans out to the
+/// eligible subject teachers (+ admins, with the availability rule applied);
+/// REQUEST_ACCEPTED / SESSION_UPDATED go to the learner; FEEDBACK_CREATED
+/// goes to the assigned teacher; MESSAGE_CREATED goes to the other thread
+/// participant and is re-bumped on each new message. Escalation reuses
+/// REQUEST_CREATED so the (recipient, request, type) unique keeps it to one
+/// row per teacher even when the suppressed group is notified late.
+enum NotificationType {
+  REQUEST_CREATED
+  REQUEST_ACCEPTED
+  SESSION_UPDATED
+  FEEDBACK_CREATED
+  MESSAGE_CREATED
+}
+
+model Notification {
+  id          String           @id @default(cuid())
+  recipientId String
+  recipient   User             @relation("NotificationRecipient", fields: [recipientId], references: [id], onDelete: Cascade)
+  type        NotificationType
+  requestId   String
+  request     HelpRequest      @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  actorId     String?
+  actor       User?            @relation("NotificationActor", fields: [actorId], references: [id], onDelete: SetNull)
+  readAt      DateTime?
+  /// Set when the recipient archives the row. Archived rows stay out of the
+  /// inbox (and the unread count) but keep the unique key, so a repeat event
+  /// cannot resurrect something the recipient put away. Purged after 30 days.
+  archivedAt  DateTime?
+
+  createdAt DateTime @default(now())
+
+  @@unique([recipientId, requestId, type])
+  @@index([recipientId])
+  @@index([recipientId, archivedAt])
+  @@index([requestId])
 }

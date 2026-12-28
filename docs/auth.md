@@ -36,13 +36,20 @@ request → is @Public()? → yes → allow
        → no
        → get req.auth.userId from Clerk
        → userId is null? → deny (401)
-       → user exists in local DB? → yes → allow
+       → user exists in local DB?
+            → yes and clerkSyncedAt is fresh → allow
+            → yes and clerkSyncedAt is stale/null → fetch user from Clerk API
+                 → found → update name/email/imageUrl, stamp clerkSyncedAt, allow
+                 → 404 → delete local row, deny (401)
+                 → other error → log warning, allow with stale data
        → no → fetch user from Clerk API → create local User record → allow
 ```
 
-**Auto-provisioning detail:** When a user authenticates for the first time, their Clerk user ID isn't in your database. The guard fetches the user from Clerk via `clerkClient.users.getUser(userId)`, extracts `fullName` (or `username`) and `primaryEmailAddress`, and creates a local `User` record with the default `STUDENT` role. Subsequent requests hit the database directly. The guard never accepts a client-supplied role, so users cannot escalate themselves to `TEACHER` or `ADMIN`.
+**Auto-provisioning detail:** When a user authenticates for the first time, their Clerk user ID isn't in your database. The guard fetches the user from Clerk via `clerkClient.users.getUser(userId)`, extracts `fullName` (or `username`), `primaryEmailAddress`, and `imageUrl`, and creates a local `User` record with the default `STUDENT` role. The guard never accepts a client-supplied role, so users cannot escalate themselves to `TEACHER` or `ADMIN`.
 
-An error is thrown if the Clerk user record is missing an email address.
+**TTL backstop:** Webhooks are the primary sync path, but each local row tracks `clerkSyncedAt`. Rows older than `CLERK_PROFILE_SYNC_TTL_MS` (1 hour) — including legacy rows with `null` — are refreshed from Clerk on the next authenticated request, healing missed `user.updated` events. A Clerk 404 prunes rows whose `user.deleted` event was missed; transient Clerk failures keep the request working with stale data. Deletions can only be observed when the deleted user's stale row is presented by a still-valid session token.
+
+An error is thrown if the Clerk user record is missing an email address during initial provisioning; during a stale refresh the existing row is kept and the next refresh is throttled.
 
 ---
 

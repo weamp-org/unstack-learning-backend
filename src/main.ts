@@ -1,11 +1,12 @@
 import { NestFactory } from '@nestjs/core';
-import { Logger, ValidationPipe } from '@nestjs/common';
+import { Logger } from '@nestjs/common';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { ConfigService } from '@nestjs/config';
 import { Logger as PinoLogger, LoggerErrorInterceptor } from 'nestjs-pino';
 import { clerkMiddleware } from '@clerk/express';
 
 import { AppModule } from './app.module.js';
+import { configureApplication } from './app.setup.js';
 
 async function bootstrap() {
   const app = await NestFactory.create(AppModule, {
@@ -28,16 +29,18 @@ async function bootstrap() {
     for (const key of [
       'CLERK_PUBLISHABLE_KEY',
       'CLERK_SECRET_KEY',
+      'CLERK_WEBHOOK_SIGNING_SECRET',
       'FRONTEND_BASE_URL',
+      'VAPID_PUBLIC_KEY',
+      'VAPID_PRIVATE_KEY',
+      'VAPID_SUBJECT',
+      'R2_ACCESS_KEY_ID',
+      'R2_SECRET_ACCESS_KEY',
+      'R2_BUCKET',
     ]) {
       if (!configService.get<string>(key)) {
         throw new Error(`${key} environment variable is not set`);
       }
-    }
-    if (!configService.get<string>('CLERK_WEBHOOK_SIGNING_SECRET')) {
-      logger.warn(
-        'CLERK_WEBHOOK_SIGNING_SECRET is not set: Clerk webhook verification will reject requests',
-      );
     }
   }
 
@@ -50,18 +53,8 @@ async function bootstrap() {
   }
 
   app.enableCors({ origin: frontendBaseUrl });
-  app.setGlobalPrefix('api/v1');
   app.use(clerkMiddleware());
-  app.useGlobalPipes(
-    new ValidationPipe({
-      whitelist: true,
-      forbidNonWhitelisted: true,
-      transform: true,
-      transformOptions: {
-        enableImplicitConversion: true,
-      },
-    }),
-  );
+  configureApplication(app);
 
   if (!isProduction) {
     const config = new DocumentBuilder()
