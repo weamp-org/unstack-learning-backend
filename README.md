@@ -10,6 +10,7 @@ The [NestJS](https://nestjs.com/) 11 API for Unstack Learning, with Clerk authen
 - **REST API** — Global `/api/v1` prefix, public health endpoint, `ValidationPipe` with whitelist/transform (with implicit conversion)
 - **Webhooks** — Clerk webhook handler for `user.created` / `user.updated` / `user.deleted` events with signature verification
 - **Rate Limiting** — `@nestjs/throttler`, 100 requests/min per authenticated user (IP fallback for anonymous traffic)
+- **Media cleanup** — abandoned PENDING/READY uploads are purged lazily per user and by a scheduled sweep (`MediaCleanupScheduler`) so R2 and Postgres don't accumulate orphans
 - **Logging** — Structured JSON logging with `nestjs-pino`, request/response auto-logging, request ID propagation, sensitive header redaction, and a global exception filter
 - **Documentation** — Swagger UI at `/api/v1/documentation` (dev only), auto-generated from decorators and JSDoc
 - **Testing** — Jest unit tests (with mocked Prisma), Supertest e2e tests, and PostgreSQL integration tests

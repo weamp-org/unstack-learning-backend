@@ -341,6 +341,79 @@ describe('MediaService', () => {
     });
   });
 
+  describe('cleanupAbandonedUploads', () => {
+    it('removes stale PENDING and READY rows and their objects', async () => {
+      const now = new Date('2026-12-28T12:00:00.000Z');
+      const cutoff = new Date(now.getTime() - 24 * 60 * 60 * 1000);
+      mockPrisma.mediaUpload.findMany.mockResolvedValue([
+        { id: 'm-1', objectKey: 'staging/u/1' },
+        { id: 'm-2', objectKey: 'staging/u/2' },
+      ]);
+      mockPrisma.mediaUpload.deleteMany.mockResolvedValue({ count: 2 });
+
+      await expect(service.cleanupAbandonedUploads(now)).resolves.toEqual({
+        removed: 2,
+      });
+      expect(mockPrisma.mediaUpload.findMany).toHaveBeenCalledWith({
+        where: {
+          requestId: null,
+          status: { in: ['PENDING', 'READY'] },
+          createdAt: { lt: cutoff },
+        },
+        select: { id: true, objectKey: true },
+        take: 500,
+      });
+      expect(mockStorage.removeMany).toHaveBeenCalledWith([
+        'staging/u/1',
+        'staging/u/2',
+      ]);
+      expect(mockPrisma.mediaUpload.deleteMany).toHaveBeenCalledWith({
+        where: { id: { in: ['m-1', 'm-2'] }, requestId: null },
+      });
+    });
+
+    it('does nothing when there are no stale uploads', async () => {
+      mockPrisma.mediaUpload.findMany.mockResolvedValue([]);
+
+      await expect(service.cleanupAbandonedUploads()).resolves.toEqual({
+        removed: 0,
+      });
+      expect(mockStorage.removeMany).not.toHaveBeenCalled();
+      expect(mockPrisma.mediaUpload.deleteMany).not.toHaveBeenCalled();
+    });
+  });
+
+  it('purges stale READY drafts on the next upload too', async () => {
+    mockPrisma.mediaUpload.findMany.mockResolvedValue([
+      { id: 'm-old', objectKey: 'staging/u/m-old' },
+    ]);
+    mockPrisma.mediaUpload.deleteMany.mockResolvedValue({ count: 1 });
+    mockPrisma.mediaUpload.create.mockResolvedValue({
+      id: 'm-new',
+      kind: 'IMAGE',
+      contentType: 'image/jpeg',
+      byteSize: 1000,
+      durationSeconds: null,
+    });
+
+    await service.createUpload('u', {
+      kind: 'IMAGE',
+      contentType: 'image/jpeg',
+      byteSize: 1000,
+    });
+
+    expect(mockPrisma.mediaUpload.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          ownerId: 'u',
+          requestId: null,
+          status: { in: ['PENDING', 'READY'] },
+        }) as unknown,
+      }),
+    );
+    expect(mockStorage.removeMany).toHaveBeenCalledWith(['staging/u/m-old']);
+  });
+
   it('rejects audio with a negative-looking duration', async () => {
     await expect(
       service.createUpload('user-1', {

@@ -263,22 +263,53 @@ export class MediaService {
     );
   }
 
-  private async purgeStaged(ownerId: string) {
+  /// Sweeps every user's abandoned uploads (PENDING drafts and READY files
+  /// never attached to a request) past the staging TTL. Called by
+  /// MediaCleanupScheduler; the lazy per-owner purge only reaches active users.
+  async cleanupAbandonedUploads(
+    now: Date = new Date(),
+  ): Promise<{ removed: number }> {
+    const cutoff = new Date(now.getTime() - STAGED_UPLOAD_TTL_MS);
+    const removed = await this.purgeAbandoned({
+      requestId: null,
+      status: { in: [MediaStatus.PENDING, MediaStatus.READY] },
+      createdAt: { lt: cutoff },
+    });
+    return { removed };
+  }
+
+  private purgeStaged(ownerId: string) {
     const cutoff = new Date(Date.now() - STAGED_UPLOAD_TTL_MS);
+    return this.purgeAbandoned({
+      ownerId,
+      requestId: null,
+      status: { in: [MediaStatus.PENDING, MediaStatus.READY] },
+      createdAt: { lt: cutoff },
+    });
+  }
+
+  private async purgeAbandoned(where: {
+    ownerId?: string;
+    requestId: null;
+    status: { in: MediaStatus[] };
+    createdAt: { lt: Date };
+  }): Promise<number> {
     const stale = await this.prisma.mediaUpload.findMany({
-      where: {
-        ownerId,
-        requestId: null,
-        status: MediaStatus.PENDING,
-        createdAt: { lt: cutoff },
-      },
+      where,
       select: { id: true, objectKey: true },
+      take: 500,
     });
-    if (stale.length === 0) return;
+    if (stale.length === 0) return 0;
     await this.storage.removeMany(stale.map((row) => row.objectKey));
-    await this.prisma.mediaUpload.deleteMany({
-      where: { id: { in: stale.map((row) => row.id) } },
+    // Re-scope to requestId null: if a submission attached one of these rows
+    // while we were running, keep the row (its copied object lives elsewhere).
+    const { count } = await this.prisma.mediaUpload.deleteMany({
+      where: {
+        id: { in: stale.map((row) => row.id) },
+        requestId: null,
+      },
     });
+    return count;
   }
 
   private async findOwned(ownerId: string, id: string) {

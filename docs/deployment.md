@@ -179,6 +179,16 @@ external uptime monitor pinging the health check every few minutes provides.
 Removing that monitor would silently pause escalation while the instance
 sleeps; ticks resume on the next wake.
 
+## Scheduled media cleanup
+
+Abandoned uploads that were never attached to a request — both unfinished
+`PENDING` drafts and completed `READY` files older than 24 hours — are purged
+from Postgres and R2 by `MediaCleanupScheduler` every 6 hours. Active users'
+stale drafts are also purged lazily on their next upload. Like escalation it
+runs on the in-process timer, so it depends on the uptime ping keeping the
+instance awake and assumes a single instance; the R2 `staging/` lifecycle rule
+remains the object-level backstop if the instance sleeps past the TTL.
+
 ---
 
 ## Production checklist
@@ -191,7 +201,7 @@ sleeps; ticks resume on the next wake.
 - [ ] R2 credentials, endpoint/account ID, and bucket set; bucket is private with CORS allowing `PUT` from `FRONTEND_BASE_URL` and a `staging/` lifecycle expiry rule
 - [ ] Clerk webhook endpoint is configured in Clerk Dashboard
 - [ ] CORS origin (`FRONTEND_BASE_URL`) points to your production frontend
-- [ ] External uptime monitor pings `GET /api/v1` (keeps the free instance awake for escalation)
+- [ ] External uptime monitor pings `GET /api/v1` (keeps the free instance awake for escalation and media cleanup)
 - [ ] Secrets are stored securely (not in the codebase)
 - [ ] PostgreSQL connection uses SSL if required by your provider
 - [ ] Logs are captured (stdout) by your infrastructure
